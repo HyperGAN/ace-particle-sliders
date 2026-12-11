@@ -8,12 +8,12 @@ version = "0.0.1"
 description = "Particle Sliders for ACE-Music-V1-Flash (text-to-audio song generation)"
 requires-python = ">=3.12"
 dependencies = [
-  "particlegan==0.17.0",
+  "particlegan==0.18.0",
   # Vibe's engine extra pins core; core comes from the pin below, so
   # the rest of that extra is listed here. Same pins as qwen4-particle-slider.
-  "particle-sliders-vibe @ git+https://github.com/HyperGAN/particle-sliders.git@d19d573645001a4bdffebe933d79911319965d21#subdirectory=packages/particle-sliders-vibe",
+  "particle-sliders-vibe @ git+https://github.com/HyperGAN/particle-sliders.git@461117f6e1a7ff63d7c0626e742fda5c24e855df#subdirectory=packages/particle-sliders-vibe",
   "torch==2.13.0", "pillow>=13,<14", "safetensors==0.8.0", "accelerate==1.16.0",
-  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@d19d573645001a4bdffebe933d79911319965d21#subdirectory=packages/particle-sliders-core",
+  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@461117f6e1a7ff63d7c0626e742fda5c24e855df#subdirectory=packages/particle-sliders-core",
   # The checkpoint records transformers 5.12.1. Qwen4 pins a git revision
   # because its architecture support landed recently; the exact revision
   # carrying qwen3_5 for this repo is locked at identity qualification.
