@@ -11,9 +11,9 @@ dependencies = [
   "particlegan==0.18.0",
   # Vibe's engine extra pins core; core comes from the pin below, so
   # the rest of that extra is listed here. Same pins as qwen4-particle-slider.
-  "particle-sliders-vibe @ git+https://github.com/HyperGAN/particle-sliders.git@e11a111c5e851e0ff3d43606d49f892321f97bf1#subdirectory=packages/particle-sliders-vibe",
+  "particle-sliders-vibe @ git+https://github.com/HyperGAN/particle-sliders.git@47a1aa4e13d781f34193daa7e833f49bc0087003#subdirectory=packages/particle-sliders-vibe",
   "torch==2.13.0", "pillow>=13,<14", "safetensors==0.8.0", "accelerate==1.16.0",
-  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@e61aea24da8bbc427b04c779f0d628afd45303ed#subdirectory=packages/particle-sliders-core",
+  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@9700a8efb031fb0f52380578ab9a4ec8e9c1393a#subdirectory=packages/particle-sliders-core",
   # The checkpoint records transformers 5.12.1. Qwen4 pins a git revision
   # because its architecture support landed recently; the exact revision
   # carrying qwen3_5 for this repo is locked at identity qualification.
