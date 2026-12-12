@@ -13,6 +13,27 @@ from ace_sliders import MODEL, assets, merge, native, train
 from ace_sliders.response import Pair, audio_hidden
 
 
+@torch.inference_mode()
+def test_transformers_planner_retains_the_prefix_during_decode():
+    from transformers import DynamicCache, Qwen3_5ForCausalLM, Qwen3_5TextConfig
+
+    config = Qwen3_5TextConfig(
+        vocab_size=100, hidden_size=16, num_hidden_layers=2, num_attention_heads=2,
+        num_key_value_heads=1, head_dim=8, intermediate_size=32, max_position_embeddings=128,
+        layer_types=["full_attention", "full_attention"],
+    )
+    model = Qwen3_5ForCausalLM(config).eval()
+    model.register_forward_pre_hook(native._transformers_cache, with_kwargs=True)
+    full = torch.tensor([[1, 2, 3, 4, 5]])
+    expected = model(input_ids=full, use_cache=False, logits_to_keep=1).logits
+    cache = DynamicCache(config=config)
+    model(input_ids=full[:, :-1], cache=cache, use_cache=True, logits_to_keep=1)
+    assert cache.get_seq_length() == 4
+    decoded = model(input_ids=full[:, -1:], cache=cache, use_cache=True, logits_to_keep=1)
+    assert decoded.past_key_values is cache and cache.get_seq_length() == 5
+    torch.testing.assert_close(decoded.logits, expected)
+
+
 def operation(**changes):
     return dict(
         base_model=MODEL, negative_prompt="dry electric guitar", positive_prompt="jazz piano",
