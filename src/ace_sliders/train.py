@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import torch
 from particle_sliders import calibration, joint2, joint2_audio as audio
 from particle_sliders.lifecycle import SessionConfig, read_packet
+from safetensors.torch import load_file, save_file
 
 from . import CREDIT, MODEL, assets, native
 from .merge import METHOD, identity, validate_receipt
@@ -84,11 +85,24 @@ def tune(host, held_out):
                                  intact=None, confirmation="not-run", metric="relative-hidden-l2-gain")
 
 
+def export(run, raw, ready, fields):
+    """Keep the license, notice and attribution with the downloadable slider."""
+    audio.write_slider(run, raw, MODEL)
+    record = calibration.with_calibration(audio.read_record(raw), fields)
+    notices = {name: Path(__file__).with_name(name).read_text(encoding="utf-8")
+               for name in ("NOTICE", "LICENSE-ACE-MUSIC", "LICENSE-APACHE-2.0.txt")}
+    save_file(load_file(raw), ready, metadata={
+        "audio_slider": json.dumps(record, sort_keys=True), **notices,
+        "README.md": "Based on [ACE Music](https://acemusic.ai) v1 Flash. "
+                     "This particle slider adds learned projections to the native DiT.",
+    })
+
+
 def fit(request, root, device):
     steps, seed, pair = settings(request["operation"])
     output = Path(request["output_dir"])
     directory = output / "run"
-    directory.mkdir(exist_ok=True)
+    directory.mkdir(parents=True, exist_ok=True)
     songs = song_plans(directory, root, device, pair, seed)
     dit = native.load_dit(root, device)
     panels = [teachers(dit, song, *pair) for song in songs]
@@ -119,8 +133,7 @@ def fit(request, root, device):
         with TemporaryDirectory(dir=directory) as temp:
             raw = Path(temp) / "raw.safetensors"
             ready = Path(temp) / adapter.name
-            audio.write_slider(run, raw, MODEL)
-            calibration.stamp(raw, ready, fields, key="audio_slider")
+            export(run, raw, ready, fields)
             record = audio.read_record(ready)
             identity(ready, MODEL)
             body = dict(

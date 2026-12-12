@@ -48,7 +48,7 @@ def options(scene):
     from acemusic.options import validate_options
 
     seed = scene.get("seed", 0)
-    duration = scene.get("duration_sec", 90)
+    duration = scene.get("duration_sec", 30)
     if type(seed) is not int or not 0 <= seed < 2**64:
         raise ValueError("Expected a nonnegative 64-bit music seed")
     if type(duration) not in (float, int) or not math.isfinite(duration) or not 0.08 <= duration <= 600:

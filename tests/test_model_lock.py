@@ -1,8 +1,7 @@
 """Identity-lock tests: the recorded base-model facts must stay
 consistent with the published ACE-Music/ACE-Music-V1-Flash configs.
 
-Standard library only — this suite runs before the binding (and its
-heavy dependencies) exist.
+These checks can run without importing the model runtime.
 """
 
 import json

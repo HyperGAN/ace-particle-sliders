@@ -29,4 +29,4 @@ ace-train = "ace_sliders.train:main"
 ace-music-v1-flash = "ace_sliders.merge:merge"
 
 [tool.setuptools.package-data]
-ace_sliders = ["*.json"]
+ace_sliders = ["*.json", "NOTICE", "LICENSE-ACE-MUSIC", "LICENSE-APACHE-2.0.txt"]
