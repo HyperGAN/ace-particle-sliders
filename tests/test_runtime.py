@@ -64,6 +64,30 @@ def small(monkeypatch):
     return model
 
 
+def test_progress_follows_updates_and_resumes_from_the_checkpoint(small, tmp_path, monkeypatch):
+    events = []
+    write = train.atomic_json
+
+    def record(path, content):
+        write(path, content)
+        if path.name == "progress.json":
+            event = json.loads(path.read_text())
+            assert event == dict(phase=event["phase"], step=event["step"], total_steps=2)
+            events.append((event["phase"], event["step"]))
+
+    monkeypatch.setattr(train, "atomic_json", record)
+    request = {"output_dir": str(tmp_path), "operation": operation()}
+    train.fit(request, tmp_path, torch.device("cpu"))
+    assert events == [
+        ("planning", 0), ("teachers", 0), ("fitting", 0), ("fitting", 1),
+        ("fitting", 2), ("calibrating", 2), ("exported", 2),
+    ]
+    events.clear()
+    (tmp_path / "run/progress.json").write_text('{"step": 999}')
+    train.fit(request, tmp_path, torch.device("cpu"))
+    assert events[2:] == [("fitting", 2), ("calibrating", 2), ("exported", 2)]
+
+
 def test_train_resume_and_render(small, tmp_path):
     request = dict(operation=operation(), output_dir=str(tmp_path))
     probe = torch.rand(1, 4, 16)
