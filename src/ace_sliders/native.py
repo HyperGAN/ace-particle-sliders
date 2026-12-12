@@ -1,7 +1,8 @@
-"""Run the upstream Transformers planner, DiT and decoder in sequence."""
+"""Run the upstream Flash planner, DiT and decoder in sequence."""
 
 import gc
 import math
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -63,10 +64,15 @@ def options(scene):
 
 def plan(root, device, scenes):
     """Collect the native LM's final checkpoint. No service or remote endpoint."""
-    from acemusic.backend.pytorch.lm_transformers import AceMusicFlashTransformersLM
-
     requests = [options(scene) for scene in scenes]
-    lm = AceMusicFlashTransformersLM(root / "lm", device=device)
+    if device.type == "cuda":
+        from acemusic.backend.pytorch.lm_nanovllm import AceMusicFlashNanoVLLMLM
+
+        lm = AceMusicFlashNanoVLLMLM(root / "lm", device=device, dtype="bfloat16")
+    else:
+        from acemusic.backend.pytorch.lm_transformers import AceMusicFlashTransformersLM
+
+        lm = AceMusicFlashTransformersLM(root / "lm", device=device)
     plans = []
     try:
         with TemporaryDirectory() as directory:
@@ -77,6 +83,9 @@ def plan(root, device, scenes):
                     nonlocal state
                     if event == "checkpoint":
                         state = data["state"]
+                    elif event == "stage_end":
+                        print(f"ACE {data['stage']} finished in {data['seconds']:.1f}s"
+                              f" ({data['tokens']} tokens)", file=sys.stderr, flush=True)
 
                 result = lm.run(
                     {"options": request, "cancel": str(Path(directory) / "cancel")}, observe

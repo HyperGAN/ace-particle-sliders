@@ -1,0 +1,96 @@
+"""An exact, signed union of native ACE adapters with one dose per source."""
+
+from contextlib import contextmanager
+import json
+import re
+
+from particle_slider_merging.union import open_rack, write_union
+from particle_sliders import calibration as dose, joint2, joint2_audio as audio
+from safetensors import safe_open
+import torch
+
+from . import MODEL
+from .native import IDENTITY, TARGETS, projections
+
+METHOD = "held-out-dit-response-v1"
+
+
+def _record(header):
+    record = json.loads(header.get("audio_slider", "{}"))
+    if (not isinstance(record, dict) or record.get("format") != audio.FORMAT
+            or record.get("model") != MODEL or record.get("base") != IDENTITY
+            or record.get("targets") != list(TARGETS)
+            or record.get("pg_version") != joint2.PG_VERSION
+            or record.get("formulation") != joint2.geometry()
+            or type(record.get("completed_steps")) is not int or record["completed_steps"] <= 0
+            or not re.fullmatch("[0-9a-f]{64}", str(record.get("pg_sources_sha256")))
+            or not re.fullmatch("[0-9a-f]{64}", str(record.get("init_receipt_sha256")))):
+        raise ValueError("Expected an ACE Music V1 Flash joint2 RAW adapter")
+    calibration = dose.validate(record)
+    detail = calibration["alpha_detail"]
+    if (detail.get("method") != METHOD or calibration["alpha"] > 4
+            or [calibration["alpha"], detail["gain"]] not in detail["sweep"]):
+        raise ValueError("Missing or invalid ACE calibration")
+    return record, calibration
+
+
+def validate_receipt(header, manifest, sha256):
+    """Studio ties the exact trained file to the separately published fit record."""
+    record, calibration = _record(header)
+    expected = dict(
+        model=MODEL, base=IDENTITY, steps=record["completed_steps"], weights="raw",
+        formulation=joint2.PROFILE, shared_formulation=record["formulation"],
+        pg_version=record["pg_version"], pg_sources_sha256=record["pg_sources_sha256"],
+        calibration=calibration, adapter_sha256=sha256,
+    )
+    if any(manifest.get(k) != v for k, v in expected.items()):
+        raise ValueError("ACE RAW and Studio training receipt differ")
+
+
+def identity(path, model):
+    if model != MODEL:
+        raise ValueError("ACE adapters can only be used with ACE Music V1 Flash")
+    # Build the expected schema without materializing the checkpoint on the merge worker.
+    with torch.device("meta"):
+        targets = {name: torch.nn.Linear(*shape, bias=False).requires_grad_(False)
+                   for name, shape in TARGETS.items()}
+        slider = audio.AudioSlider(targets)
+        expected = slider.state_dict()
+        slider.close()
+    with safe_open(str(path), framework="pt", device="cpu") as file:
+        record, _ = _record(file.metadata() or {})
+        if set(file.keys()) != expected.keys():
+            raise ValueError("Incomplete ACE adapter")
+        for key, value in expected.items():
+            part = file.get_slice(key)
+            if (tuple(part.get_shape()) != value.shape or part.get_dtype() != "F32"
+                    or not file.get_tensor(key).isfinite().all()):
+                raise ValueError(f"Invalid ACE adapter tensor {key}")
+    return {k: record[k] for k in ("format", "model", "base", "targets", "formulation")}
+
+
+def merge(request):
+    if request.get("model") != MODEL or request.get("options"):
+        raise ValueError("ACE exact merge requires its canonical model and no fitting options")
+    return write_union(request, validate=identity)
+
+
+@contextmanager
+def rack(model, adapter, strength):
+    if not adapter or not strength:
+        yield
+        return
+    targets = projections(model)
+    with open_rack([(adapter, strength)], model=MODEL) as leaves:
+        weighted = []
+        for path, weight in leaves:
+            with safe_open(str(path), framework="pt", device="cpu") as file:
+                _, calibration = _record(file.metadata() or {})
+            weighted.append((path, dose.effective_dose(weight, calibration["alpha"])))
+        # AudioSlider records the previous forward and unwinds in reverse order.
+        # Each source contributes its own delta computed on the same input.
+        def load(path):
+            return audio.load_slider(path, targets, MODEL, IDENTITY)
+
+        with audio.studio_rack(weighted, load) as scaled, scaled(1.0):
+            yield

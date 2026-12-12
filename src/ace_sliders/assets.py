@@ -1,4 +1,4 @@
-"""Pin the complete BF16 Transformers path, including the loop injection mode."""
+"""Pin the complete native BF16 path, including the loop injection mode."""
 
 import hashlib
 import json
@@ -8,7 +8,7 @@ from . import MODEL
 
 LOCK = json.loads(Path(__file__).with_name("model-lock.json").read_text())
 REVISION = LOCK["revision"]
-# The portable Transformers backend uses neither the speculative drafter nor
+# The native planner uses neither the speculative drafter nor
 # a quantized LM. It loads every safetensors shard in lm/, so reject extras.
 WEIGHTS = {
     name: size
@@ -73,5 +73,5 @@ def runtime(request, *, probe=False):
         raise ValueError("Choose a CUDA device or CPU for ACE Music")
     # Pinned architecture and eager native modules for routed projections.
     os.environ.update(ACEMUSIC_LOOP_DEPTH="2", ACEMUSIC_COMPILE="0",
-                      ACEMUSIC_LOW_VRAM="0", ACEMUSIC_ENCODER_BITS="0", HF_HUB_OFFLINE="1")
+                      ACEMUSIC_NANOVLLM_BITS="16", ACEMUSIC_LOW_VRAM="0", ACEMUSIC_ENCODER_BITS="0", HF_HUB_OFFLINE="1")
     return verify(options["model_dir"], full=not probe), device

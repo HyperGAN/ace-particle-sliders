@@ -23,6 +23,7 @@ dependencies = [
 [project.scripts]
 ace-sliders = "ace_sliders.cli:main"
 ace-sample = "ace_sliders.sample:main"
+ace-train = "ace_sliders.train:main"
 
 [project.entry-points."particle_sliders.merge_backends"]
 ace-music-v1-flash = "ace_sliders.merge:merge"

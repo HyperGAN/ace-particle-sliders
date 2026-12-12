@@ -15,11 +15,12 @@ def check():
     import soundfile as sf
     from acemusic.backend.pytorch.audio_decoder import AceMusicFlashAudioDecoder
     from acemusic.backend.pytorch.dit import AceMusicFlashDiT
+    from acemusic.backend.pytorch.lm_nanovllm import AceMusicFlashNanoVLLMLM
     from acemusic.backend.pytorch.lm_transformers import AceMusicFlashTransformersLM
     from .merge import rack
 
     if not all(map(callable, (AceMusicFlashAudioDecoder, AceMusicFlashDiT,
-                              AceMusicFlashTransformersLM, rack))) or "MP3" not in sf.available_formats():
+                              AceMusicFlashTransformersLM, AceMusicFlashNanoVLLMLM, rack))) or "MP3" not in sf.available_formats():
         raise RuntimeError("ACE Music needs its native modules and an MP3 encoder")
 
 
