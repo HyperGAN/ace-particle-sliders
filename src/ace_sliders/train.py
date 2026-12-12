@@ -103,7 +103,14 @@ def fit(request, root, device):
     output = Path(request["output_dir"])
     directory = output / "run"
     directory.mkdir(parents=True, exist_ok=True)
+
+    def progress(phase, step=0):
+        # Private status for Studio's heartbeat. Only training.pt can resume a fit.
+        atomic_json(directory / "progress.json", dict(phase=phase, step=step, total_steps=steps))
+
+    progress("planning")
     songs = song_plans(directory, root, device, pair, seed)
+    progress("teachers")
     dit = native.load_dit(root, device)
     panels = [teachers(dit, song, *pair) for song in songs]
     # From here the trainable projections need only the frozen DiT backbone.
@@ -124,11 +131,13 @@ def fit(request, root, device):
     with BACKEND.open(config, model=model, rows=rows) as run:
         if full.is_file():
             run.restore(read_packet(full))
+        progress("fitting", run.game.completed_steps)
         for stop in sorted({(steps * i + 3) // 4 for i in range(1, 5)}):
             if run.game.completed_steps < stop:
-                metrics = run.train(stop_after=stop)
+                metrics = run.train(stop_after=stop, on_step=lambda m: progress("fitting", m["step"]))
                 run.checkpoint(full)
                 print(json.dumps({k: metrics[k] for k in ("step", "g_loss", "d_loss")}), file=sys.stderr)
+        progress("calibrating", steps)
         fields = tune(run.game.backend, panels[-1])
         with TemporaryDirectory(dir=directory) as temp:
             raw = Path(temp) / "raw.safetensors"
@@ -147,6 +156,7 @@ def fit(request, root, device):
             validate_receipt({"audio_slider": json.dumps(record)}, body, body["adapter_sha256"])
             ready.replace(adapter)
             atomic_json(manifest, body)
+            progress("exported", steps)
     return dict(adapter=str(adapter.relative_to(output)), manifest=str(manifest.relative_to(output)),
                 format="particle", polarity="unipolar")
 
