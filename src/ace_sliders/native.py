@@ -62,6 +62,14 @@ def options(scene):
     ))
 
 
+def _transformers_cache(module, args, kwargs):
+    # The pinned ACE planner uses "cache". Transformers 5.20 otherwise accepts
+    # it as an unused kwarg and allocates a fresh cache for every decoded token.
+    if "cache" in kwargs:
+        kwargs["past_key_values"] = kwargs.pop("cache")
+    return args, kwargs
+
+
 def plan(root, device, scenes):
     """Collect the native LM's final checkpoint. No service or remote endpoint."""
     requests = [options(scene) for scene in scenes]
@@ -72,7 +80,9 @@ def plan(root, device, scenes):
     else:
         from acemusic.backend.pytorch.lm_transformers import AceMusicFlashTransformersLM
 
-        lm = AceMusicFlashTransformersLM(root / "lm", device=device)
+        # Expand the BF16 weights once for CPUs without native BF16 arithmetic.
+        lm = AceMusicFlashTransformersLM(root / "lm", device=device, dtype="float32")
+        lm.model.register_forward_pre_hook(_transformers_cache, with_kwargs=True)
     plans = []
     try:
         with TemporaryDirectory() as directory:
