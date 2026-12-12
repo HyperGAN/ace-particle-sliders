@@ -47,7 +47,25 @@ JSON
 
 The planner supports a combined description and lyrics of up to 4096 characters. Keep the prompt nonempty. The default duration is 30 seconds. Shorter runs are useful for checking wiring. Longer songs need more time and memory.
 
-## Train a slider
+## Train a slider from a vibe
+
+Install FFmpeg on PATH and set `NANOGPT_API_KEY` in the worker environment.
+The prompt writer receives your brief. The listening judge receives the generated
+lyrics and stereo audio. Model inference and fitting use the local checkpoint.
+
+```sh
+ace-vibe-train --model-dir "$MODEL_DIR" --vibe "soft acoustic piano and brushes" --steps 1600 --out runs/piano
+particle-music-vibe replay --model ace-music-v1-flash --model-dir "$MODEL_DIR" --outcome runs/piano/outcome.json --out test.mp3
+```
+
+`ace-train --vibe` accepts the same options. Repeat the training command unchanged
+to reuse renders, decisions and checkpoints. A confirmed run writes
+`runs/piano/slider.safetensors`, ready for strength 1, plus listening examples in
+`leaderboard.md`. Keep the run directory private. See the
+[shared music workflow](https://github.com/HyperGAN/particle-sliders/blob/develop/packages/particle-sliders-vibe/README.md#train-and-replay-a-music-vibe)
+for budgets and recovery.
+
+## Train an explicit prompt pair
 
 Use a fresh directory per experiment. This four-step example checks the complete pipeline quickly. For a normal fit, set `steps` to 1600 in a new directory. To resume an interrupted fit, repeat the original request unchanged.
 
