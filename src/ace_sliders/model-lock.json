@@ -132,6 +132,7 @@
   "drafter/config.json": "d25d45ce88c30fc28690bdfafaafb12278a6db889ecb7d73529e4dc24892fa29",
   "lm/chat_template.jinja": "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80",
   "lm/config.json": "fc4de93e15cbfeda620e3bc1d9d149005fab6d785988f68235aa57f03a7c9a45",
+  "lm/loop/config.json": "f29204824559f53becbb0ac54f29e12ffcc2ea61339c6b63314dbffe9e66a4cf",
   "lm/preprocessor_config.json": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516",
   "lm/processor_config.json": "d601e2fe0de1bc11852de3aa843f01a1677ca84f4dc743916c9ce4b8d30fb384",
   "lm/tokenizer.json": "180dc437638af067d84fa6fc44cc14a0073785b6451684dd2a0c25115b4814e9",
