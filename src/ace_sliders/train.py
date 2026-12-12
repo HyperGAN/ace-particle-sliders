@@ -85,16 +85,22 @@ def tune(host, held_out):
                                  intact=None, confirmation="not-run", metric="relative-hidden-l2-gain")
 
 
-def export(run, raw, ready, fields):
-    """Keep the license, notice and attribution with the downloadable slider."""
-    audio.write_slider(run, raw, MODEL)
-    record = calibration.with_calibration(audio.read_record(raw), fields)
-    notices = {name: Path(__file__).with_name(name).read_text(encoding="utf-8")
+def notices():
+    """Keep the license, notice and attribution with every downloadable slider."""
+    texts = {name: Path(__file__).with_name(name).read_text(encoding="utf-8")
                for name in ("NOTICE", "LICENSE-ACE-MUSIC", "LICENSE-APACHE-2.0.txt")}
-    save_file(load_file(raw), ready, metadata={
-        "audio_slider": json.dumps(record, sort_keys=True), **notices,
+    return {
+        **texts,
         "README.md": "Based on [ACE Music](https://acemusic.ai) v1 Flash. "
                      "This particle slider adds learned projections to the native DiT.",
+    }
+
+
+def export(run, raw, ready, fields):
+    audio.write_slider(run, raw, MODEL)
+    record = calibration.with_calibration(audio.read_record(raw), fields)
+    save_file(load_file(raw), ready, metadata={
+        "audio_slider": json.dumps(record, sort_keys=True), **notices(),
     })
 
 
@@ -162,7 +168,10 @@ def fit(request, root, device):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, epilog=CREDIT)
+    if any(arg == "--vibe" or arg.startswith("--vibe=") for arg in sys.argv[1:]):
+        from .vibe import main as train_vibe
+        return train_vibe()
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Train one brief with ace-vibe-train --vibe TEXT --model-dir PATH --out PATH. " + CREDIT)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     request = json.load(sys.stdin)

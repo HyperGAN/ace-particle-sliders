@@ -28,7 +28,16 @@ def _record(header):
         raise ValueError("Expected an ACE Music V1 Flash joint2 RAW adapter")
     calibration = dose.validate(record)
     detail = calibration["alpha_detail"]
-    if (detail.get("method") != METHOD or calibration["alpha"] > 4
+    if detail.get("method") == "music-development-search":
+        gain = detail.get("confirmation_gain")
+        if (detail.get("intact") is not True or detail["confirmation"] != "passed"
+                or type(gain) not in (float, int) or not 0 < gain <= 1
+                or not 0 < (detail.get("gain") or 0) <= 1
+                or calibration["alpha"] not in (0.25, 0.5, 0.75, 1.0)):
+            raise ValueError("Expected confirmed ACE Music Vibe calibration")
+    elif detail.get("method") != METHOD:
+        raise ValueError("Missing or invalid ACE calibration")
+    if (calibration["alpha"] > 4
             or [calibration["alpha"], detail["gain"]] not in detail["sweep"]):
         raise ValueError("Missing or invalid ACE calibration")
     return record, calibration

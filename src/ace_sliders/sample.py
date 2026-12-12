@@ -35,13 +35,26 @@ def render(request, root, device):
     output = Path(request["output"])
     song, = native.plan(root, device, [scene])
     dit = native.load_dit(root, device)
-    with rack(dit.model, request.get("adapter"), strength):
-        latent = native.generate(dit, song)
+    adapter = request.get("adapter")
+    if request.get("strict_music_vibe") is True and request.get("music_candidate") is True:
+        # Private, uncalibrated checkpoint comparison. Published clips must
+        # always pass the normal calibrated rack, including the final replay.
+        from particle_sliders import joint2_audio as audio
+        from . import MODEL
+        if "alpha_detail" in audio.read_record(adapter):
+            raise ValueError("Expected a private uncalibrated ACE checkpoint")
+        with audio.load_slider(adapter, native.projections(dit.model), MODEL, native.IDENTITY) as slider:
+            with slider.scaled(strength):
+                latent = native.generate(dit, song)
+    else:
+        with rack(dit.model, adapter, strength):
+            latent = native.generate(dit, song)
     del dit
     native.release(device)
     frames = native.decode(root, device, latent, output)
     return dict(output=str(output), nsfw_level="safe", frames=frames, sample_rate=48000,
-                duration_sec=frames / 48000, seed=song["seed"])
+                duration_sec=frames / 48000, seed=song["seed"],
+                **({"semantic_history": song} if request.get("semantic_history") is True else {}))
 
 
 def main():
