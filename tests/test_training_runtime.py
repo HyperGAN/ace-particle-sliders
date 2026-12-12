@@ -1,4 +1,4 @@
-"""Verify the shared trainer without loading the planned native model."""
+"""Verify the shared trainer without loading the native model."""
 from importlib.metadata import version
 
 from particle_sliders.engine import DEFAULT_PRESET, PG_VERSION

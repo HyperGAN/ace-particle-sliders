@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ace-particle-sliders"
-version = "0.0.1"
+version = "0.1.0"
 description = "Particle Sliders for ACE-Music-V1-Flash (text-to-audio song generation)"
 requires-python = ">=3.12"
 dependencies = [
@@ -14,23 +14,19 @@ dependencies = [
   "particle-sliders-vibe @ git+https://github.com/HyperGAN/particle-sliders.git@47a1aa4e13d781f34193daa7e833f49bc0087003#subdirectory=packages/particle-sliders-vibe",
   "torch==2.13.0", "pillow>=13,<14", "safetensors==0.8.0", "accelerate==1.16.0",
   "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@9700a8efb031fb0f52380578ab9a4ec8e9c1393a#subdirectory=packages/particle-sliders-core",
-  # The checkpoint records transformers 5.12.1. Qwen4 pins a git revision
-  # because its architecture support landed recently; the exact revision
-  # carrying qwen3_5 for this repo is locked at identity qualification.
-  "transformers>=5.12.1",
+  "acemusic @ git+https://github.com/ACE-Music/ACE-Music-V1-Flash.git@54cc0996633b726a1d01c7cec9e05816ef9b758e",
+  "transformers==5.20.0",
+  "particle-slider-merging @ git+https://github.com/HyperGAN/particle-sliders.git@70d98a31177c440e23497ae988e235cc502def20#subdirectory=packages/particle-slider-merging",
+  "psutil>=5.9",
 ]
 
-[project.optional-dependencies]
-merge = ["particle-slider-merging>=0.2,<0.3"]
+[project.scripts]
+ace-sliders = "ace_sliders.cli:main"
+ace-sample = "ace_sliders.sample:main"
+ace-train = "ace_sliders.train:main"
 
-# Planned registrations, added with the binding (see docs/DESIGN.md):
-# [project.scripts]
-# ace-sliders = "ace_sliders.cli:main"
-# ace-vibe = "ace_sliders.vibe:main"
-# [project.entry-points."particle_sliders.music_vibe_backends"]
-# ace-music-v1-flash = "ace_sliders.vibe:BACKEND"
-# [project.entry-points."particle_sliders.merge_backends"]
-# ace-music-v1-flash = "particle_sliders_vibe.music_merge:merge"
+[project.entry-points."particle_sliders.merge_backends"]
+ace-music-v1-flash = "ace_sliders.merge:merge"
 
 [tool.setuptools.package-data]
-ace_sliders = ["*.json"]
+ace_sliders = ["*.json", "NOTICE", "LICENSE-ACE-MUSIC", "LICENSE-APACHE-2.0.txt"]
