@@ -196,3 +196,63 @@ def test_reject_wrong_model_or_runtime_options_before_loading():
         native.options({"prompt": "music", "duration_sec": float("nan")})
     with pytest.raises(ValueError):
         native.options({"prompt": "music", "seed": True})
+
+
+def test_music_vibe_binds_heard_plans_and_exports_native_checkpoints(small, tmp_path, monkeypatch):
+    from particle_sliders import calibration, joint2_audio
+    from particle_sliders_vibe import write_json
+    from ace_sliders import vibe
+
+    def clip(caption, code):
+        return {"semantic": dict(seed=27, music_tokens=[code], condition={"caption": caption})}
+
+    selected = [dict(case={"seed": 27}, neutral=clip("plain guitar", 0),
+                     winner=dict(positive=clip("brushed drums", 1)))]
+    monkeypatch.setattr(assets, "runtime", lambda _: (tmp_path, torch.device("cpu")))
+    recorded = []
+
+    def prepare(dit, song, neutral, positive):
+        recorded.append((song["music_tokens"][0], neutral, positive))
+        return train.teachers(dit, song["music_tokens"][0], neutral, positive)
+
+    monkeypatch.setattr(vibe, "teachers", prepare)
+    host = vibe.host({"model_dir": str(tmp_path), "device": "cpu"})
+    rows = host.rows(selected)
+    write_json(tmp_path / "fit-inputs.json", {"rows": rows})
+    events = []
+    checkpoints = host.fit(tmp_path, rows, 2, 27, lambda *args: events.append(args))
+    assert [row["step"] for row in checkpoints] == [1, 2]
+    assert recorded == [(0, "plain guitar", "brushed drums"), (1, "plain guitar", "brushed drums")]
+    assert ("fit", "Trained 2 of 2 updates") in events
+    raw = tmp_path / checkpoints[0]["path"]
+    assert joint2_audio.read_record(raw)["completed_steps"] == 1
+    with pytest.raises(ValueError, match="Calibrated alpha"):
+        merge.identity(raw, MODEL)
+    fields = calibration.calibrate(0.5, method="music-development-search", gain=0.4, sweep=[[0.5, 0.4]],
+                                   intact=True, confirmation="passed", confirmation_gain=0.2)
+    released = calibration.stamp(raw, tmp_path / "release.safetensors", fields)
+    assert merge.identity(released, MODEL)["model"] == MODEL
+    with safe_open(str(released), framework="pt") as file:
+        assert "LICENSE-ACE-MUSIC" in file.metadata()
+    probe = torch.randn(1, 4, 16)
+    with joint2_audio.load_slider(raw, native.projections(small), MODEL, native.IDENTITY) as slider:
+        with slider.scaled(0.5):
+            expected = small(probe)
+    with merge.rack(small, released, 1.0):
+        assert torch.equal(small(probe), expected)
+    assert host.fit(tmp_path, rows, 2, 27, lambda *_: None) == checkpoints
+    assert len(recorded) == 2
+    selected[0]["neutral"]["semantic"]["seed"] = 7
+    with pytest.raises(ValueError, match="matched"):
+        host.rows(selected)
+
+
+def test_music_vibe_rejects_unconfirmed_dose():
+    from particle_sliders import calibration, joint2, joint2_audio
+    fields = calibration.calibrate(0.5, method="music-development-search", gain=0.3, sweep=[[0.5, 0.3]],
+                                   intact=True, confirmation="failed", confirmation_gain=-0.1)
+    record = dict(format=joint2_audio.FORMAT, model=MODEL, base=native.IDENTITY, targets=list(native.TARGETS),
+                  pg_version=joint2.PG_VERSION, formulation=joint2.geometry(), completed_steps=2,
+                  pg_sources_sha256="0" * 64, init_receipt_sha256="0" * 64, **fields)
+    with pytest.raises(ValueError, match="confirmed"):
+        merge._record({"audio_slider": json.dumps(record)})

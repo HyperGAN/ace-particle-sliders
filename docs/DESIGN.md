@@ -23,7 +23,22 @@ The 24-layer DiT has six full-attention blocks at zero-based indices 3, 7, 11, 1
 
 The other 18 blocks use gated linear attention with a fused QKV projection. They continue to run unchanged. The attached slider owns 24 branches, a shared particle bank and a single shared mixing network. The language model, all base DiT weights, text encoders and decoder are frozen.
 
-## Training and held-out calibration
+## Single-brief Vibe training
+
+The writer creates original songs with a neutral caption and three treatments
+per song. The native renderer records each plan with its audio. The listening
+judge checks effect, lyrics, audio integrity and preservation of context.
+For each winning pair the trainer uses both original music-code trajectories.
+At each solver tap it changes only the planned DiT caption while holding
+the music codes, noise, timing and lyric conditioning fixed.
+
+The trainer compares four checkpoint milestones on common development songs,
+selects a strength, and reserves the choice before testing on unseen lyrics and
+seeds. Positive gain and intact audio are required in both panels. A native replay
+at public strength 1 must reproduce the confirmed MP3 before the stamped
+safetensors file can be published. The RAW tensors stay unchanged.
+
+## Explicit prompt-pair training
 
 The local prompt pair gives a shared description and two alternatives. The planner generates three four-second baseline contexts at consecutive seeds. For each context, the worker captures DiT inputs at zero-based calls 2, 7 and 12. It evaluates the frozen model twice at each point. Only the caption embedding changes. The response is the mean of the final normalized 2048-wide audio rows, excluding text, timing and padding.
 
