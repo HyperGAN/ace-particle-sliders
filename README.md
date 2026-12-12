@@ -66,8 +66,8 @@ layers, 96 branches in total. The decision is recorded in
 ## Training
 
 Vibe judges native teacher songs, freezes the matched native hidden
-response, and uses Core 0.17.0 and stock **ParticleGAN 0.17.0**,
-preset `unified_v17`, to fit the distribution of continuous hidden
+response, and uses Core 0.18.0 and stock **ParticleGAN 0.18.0**,
+preset `unified_v20`, to fit the distribution of continuous hidden
 states on the chosen surface. The joint2 critic reads each
 [candidate, target, neutral] triplet in one width-128 spectrally
 normalized encoder and scores `0.5 * (J(c, t, n) - J(t, c, n))`,

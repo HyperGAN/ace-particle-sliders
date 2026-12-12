@@ -111,7 +111,7 @@ Open items the binding must settle, in order:
 
 ## Training
 
-ParticleGAN 0.17.0 and Particle Sliders Core 0.17.0 train on the
+ParticleGAN 0.18.0 and Particle Sliders Core 0.18.0 train on the
 native continuous-vector response with continuous penalties — the
 Music 3 recipe carried to this backbone: the learner sees the
 neutral prompt, the teacher sees the style cue plus the same
