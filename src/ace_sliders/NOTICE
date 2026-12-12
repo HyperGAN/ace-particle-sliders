@@ -1,0 +1,4 @@
+ACE Music v1 Flash is licensed under the ACE Music v1 Flash Community License Agreement, Copyright © 2026 TimeDomain, Inc. All Rights Reserved.
+
+Based on ACE Music v1 Flash by ACE Music (https://acemusic.ai).
+The Sliders adapter adds trained rank-16 projections to the diffusion transformer at runtime. The base weights remain unchanged.

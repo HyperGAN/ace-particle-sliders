@@ -1,140 +1,38 @@
-# Design — ACE Music V1 Flash particle sliders
+# How the ACE Music slider works
 
-## The architecture, as verified
+The runtime is based on [ACE Music](https://acemusic.ai) v1 Flash. The [model lock](../src/ace_sliders/model-lock.json) identifies the base files. The [package pins](../pyproject.toml) identify the upstream runtime, training engine and merge implementation.
 
-Facts read from the published `ACE-Music/ACE-Music-V1-Flash`
-component configs on 2026-12-11, and locked in
-`src/ace_sliders/model-lock.json` (revision
-`cbb0eeb497e34a60f384457fe0ba91754ed1bcf6`). Unlike the LLM lines,
-this checkpoint is a **component manifest**, not one architecture:
-the root `config.json` (`model: ace-music-v1-flash`) names four
-components plus quantized LM variants. The hub repo holds 67 files,
-23,300,657,866 bytes of safetensors weights (23,454,647,355 bytes
-total).
+## Generation
 
-- **LM** (`lm/`) — `Qwen3_5ForConditionalGeneration`,
-  `model_type: qwen3_5`, built on `Qwen/Qwen3.5-2B-Base` and modified
-  into a **looped transformer**: the root config gives loop depths
-  [1, 2, 3] with default 2, and each LM folder carries a small
-  `loop/weights.safetensors` (8,397,032 bytes) beside the main
-  weights. Text config: 24 layers, hidden 2048, intermediate 6144,
-  grouped-query attention (8 query heads, 2 KV heads, head_dim 256),
-  hybrid attention — three linear-attention layers then one full
-  layer, repeating — vocab 280,845, tied embeddings, context
-  262,144. A Qwen3.5 vision tower (depth 24, hidden 1024) rides
-  along in the same config. BF16 weights 3,896,914,424 bytes;
-  int8 / int4 / fp8 / mxfp8 variants of the same LM are published
-  in sibling folders.
-- **DiT** (`dit/`) — the diffusion transformer that renders audio
-  latents. Tower: 24 layers, hidden 2048, intermediate 6144, GQA
-  8/2, head_dim 256, patch size 1, context 262,144. Its text tower
-  is a second hybrid stack (`qwen3_5_text`): 24 layers, hidden
-  1024, intermediate 3584, vocab 248,320, tied embeddings, with a
-  BPE tokenizer of its own. Sampler defaults: 50 steps, CFG 1.0,
-  APG guidance (momentum −0.75, norm threshold 2.5), shift 1.0.
-  Weights 5,875,962,576 bytes — the largest single component.
-- **Decoder** (`decoder/`) — the audio decoder: 128 latent
-  channels, FFT 4096, hop 480, 1,920 samples per latent (25
-  latents per second at the published 48 kHz stereo output),
-  chunked decoding at 128 frames with 32 overlap. Weights
-  724,341,928 bytes.
-- **Drafter** (`drafter/`) — `Qwen3DSparkModel`, a speculative
-  draft model for the LM: 5 full-attention layers, hidden 2048,
-  vocab 280,845, with a Markov confidence head (rank 256) and
-  per-loop-depth target layer sets. Weights 3,112,621,250 bytes.
-  Inference acceleration only; not a slider surface.
+1. The language model plans a song and supplies 25 music codes per second. CUDA uses the upstream NanoVLLM backend at 16 bits with the learned loop injection and loop depth two. The planner runs without ABC or the speculative drafter.
+2. The whole-song diffusion transformer (DiT) starts from seeded noise. It runs 15 AB3 intervals with 16 model evaluations at guidance scale one. The 50 steps in the repository's checkpoint metadata describe the stored configuration. Studio uses the Flash runtime's evaluated schedule.
+3. The native decoder produces 1920 stereo samples per code at 48 kHz. The worker checks shape, finiteness, non-silence and the encoded file before moving it to its destination.
 
-The canonical BF16 generation set (LM incl. loop weights + DiT +
-decoder + drafter) is 13,618,237,210 bytes. The checkpoint records
-`transformers_version: 5.12.1`. The upstream code lives at
-`github.com/ACE-Music/ACE-Music-V1-Flash` (the `acemusic` program);
-the base model is under the ACE Music V1 Flash Community License,
-not MIT.
+The stages load in sequence. Each job verifies the runtime files before loading them. Unexpected language model shards and loop-state overrides are rejected. The CUDA worker uses eager DiT execution so the particle branches see each native projection call.
 
-What this model does *not* have, unlike Qwen4: no single response
-stream to steer — the song is planned by the LM and rendered by
-the DiT, so the binding has to choose which stage carries the
-vibe. That choice is the central design question of this repo.
+## Choosing projections
 
-## Binding decisions (planned, pending qualification)
+The 24-layer DiT has six full-attention blocks at zero-based indices 3, 7, 11, 15, 19 and 23. The four linear modules in each block have the following geometry.
 
-Fresh Vibe and paired-prompt runs will use one shared 256×4
-particle bank across the chosen stack, plus one shared width-384
-mixing net — the current winning geometry from the leaderboard
-lane. Each joint2 shared-net branch uses rank 16, its own
-width-16 router and alpha 8. Strength zero bypasses the branch.
-The fresh up-projections start at zero.
+| Module | Input width | Output width |
+| --- | ---: | ---: |
+| Q projection | 2048 | 4096 |
+| K projection | 2048 | 512 |
+| V projection | 2048 | 512 |
+| Output projection | 2048 | 2048 |
 
-| Candidate surface | Layers | Native paths per layer | Branches |
-| --- | ---: | --- | ---: |
-| DiT tower attention (planned primary) | 24 | `attn.{q,k,v,o}_proj` | 96 |
-| LM text-tower attention (alternative) | 24 | `self_attn.{q_proj,k_proj,v_proj,o_proj}` | 96 |
+The other 18 blocks use gated linear attention with a fused QKV projection. They continue to run unchanged. The attached slider owns 24 branches, a shared particle bank and a single shared mixing network. The language model, all base DiT weights, text encoders and decoder are frozen.
 
-Projection names above are the conventional ones for these
-stacks; the exact tensor names in the published weights are
-confirmed at identity qualification, not assumed here.
+## Training and held-out calibration
 
-Why the DiT is the planned primary: in Music 3, the slider steers
-the native hidden response of the stage that turns conditioning
-into audio. In ACE that stage is the DiT — the LM decides *what*
-the song is (lyrics, melody tokens), the DiT decides *how it
-sounds*. A vibe is mostly the second. The LM surface stays the
-fallback if qualification shows style lives in the plan.
+The local prompt pair gives a shared description and two alternatives. The planner generates three four-second baseline contexts at consecutive seeds. For each context, the worker captures DiT inputs at zero-based calls 2, 7 and 12. It evaluates the frozen model twice at each point. Only the caption embedding changes. The response is the mean of the final normalized 2048-wide audio rows, excluding text, timing and padding.
 
-Open items the binding must settle, in order:
+Two plans provide six matched training examples for the shared `particle-joint2-r16-v1` game, using the stock ParticleGAN 0.18.0 Unified v20 preset. The third plan is held out. For every candidate dose the worker measures the mean fractional reduction in hidden-state distance to the target across the held-out solver calls. It chooses the best tested dose, records the entire sweep and leaves listening confirmation marked `not-run`. A negative gain means the response moved farther from the target.
 
-1. **Identity qualification.** Download the pinned snapshot,
-   verify every hash in `model-lock.json` against it, and confirm
-   the tensor names and shapes the table above assumes for both
-   candidate surfaces.
-2. **Binding surface + response definition.** Pick the DiT tower
-   or the LM text tower, and define the native hidden response
-   the GAN fits: for the DiT that means hidden states at sampled
-   diffusion steps under the frozen sampler settings; for the LM,
-   the audio-start-style hidden state, as in Music 3. One surface,
-   one response contract — no mixed binding in the first fit.
-3. **Host support.** Confirm how the binding loads the native
-   modules: the checkpoint records transformers 5.12.1 (which
-   carries `qwen3_5`), but the DiT, decoder and looped-LM wiring
-   live in the upstream `acemusic` code, not in transformers.
-   The binding integrates with those native PyTorch modules; if
-   a component cannot be hosted, the binding waits — no fallback
-   reimplementation of the architecture in this repo.
-4. **Precision route.** The canonical BF16 set is ≈13.6 GB, so
-   unlike Qwen4 there is no need to pack INT4 just to fit a
-   48 GB card. Whether training runs the BF16 LM or one of the
-   published quantized LMs is a qualification decision, not made
-   here.
-5. **Backend registration.** The Vibe music backend registers
-   under the model key `ace-music-v1-flash`, with the matching
-   merge backend, mirroring the Music 3 entry points.
+The strength dial multiplies the recorded dose. It is separate from the rank-16 projection's internal alpha of 8. A zero setting bypasses the adapter. A merged file preserves the original safetensors and their signed weights. On playback each branch adds its own contribution on the same input and detaches on exit.
 
-## Training
+## Reproducibility and limits
 
-ParticleGAN 0.17.0 and Particle Sliders Core 0.17.0 train on the
-native continuous-vector response with continuous penalties — the
-Music 3 recipe carried to this backbone: the learner sees the
-neutral prompt, the teacher sees the style cue plus the same
-prompt and continuation history, and the response is the
-2048-wide hidden state on the chosen surface at the contracted
-position/step. The width-128 spectral-normalized critic compares
-the candidate/neutral pair with the target/neutral pair under
-common noise at sigma 0.15. The RAW export contains the adapter
-and particle bank. Held-out songs determine publication, with
-listening checks as the human gate.
+The restart state binds the training settings, fitted pair and saved plan digest. Training exports only after the requested step count completes. Studio checks the product receipt, model identity, geometry, step count, calibration and SHA-256 before publication. Changing hardware or kernels can change floating-point results. Compare outputs on the same worker with a fixed seed.
 
-Each fit also runs the alpha search. Its result is written into
-the adapter's safetensors metadata as the `alpha` field (with
-method, gain, intactness and confirmation detail), and serving
-applies effective dose = strength × alpha, so strength 1.0 is
-the searched best — per the alpha-calibration spec in
-HyperGAN/particle-sliders PR #665. Distilled adapters are
-trained against the source at its calibrated dose and must
-reproduce that calibrated effect at strength 1.0.
-
-## Deployment route, and its known gap
-
-The native PyTorch model will load a Vibe adapter beside the
-pinned checkpoint. The routed projection depends on each token's
-input, so serving it through GGUF would require a matching
-projection runtime — the same known gap as Qwen4 and Music 3.
+The smoke tests check that the model renders, the training loop updates an adapter, and the resulting file can be loaded. They do not establish broad musical quality, perceived direction, or safety at high strengths. Listen to held-out songs and reduce strength if the music degrades.

@@ -1,10 +1,5 @@
-"""Particle Sliders for ACE-Music/ACE-Music-V1-Flash (text-to-audio).
+"""Particle Sliders for ACE Music v1 Flash (https://acemusic.ai)."""
 
-Scaffold package: the base-model identity is locked in
-``model-lock.json`` next to this module. The slider binding, the
-Vibe music backend and the CLI land after identity qualification —
-see docs/DESIGN.md for the plan and the open items.
-"""
-
-__version__ = "0.0.1"
-STATUS = "scaffold — awaiting identity qualification and the binding-surface decision"
+__version__ = "0.1.0"
+MODEL = "ace-music-v1-flash"
+CREDIT = "Based on ACE Music v1 Flash by ACE Music (https://acemusic.ai)."

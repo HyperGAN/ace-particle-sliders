@@ -1,93 +1,108 @@
-# Install and run
+# Run ACE Music v1 Flash locally
 
-All installation and run commands for this project live here. The
-README describes what the project does; this file is the one to follow
-when actually running it.
+This package is based on [ACE Music](https://acemusic.ai) v1 Flash. Read the [model terms](src/ace_sliders/LICENSE-ACE-MUSIC) before downloading or running it. The instructions use Linux, Python 3.12, Git, uv and a BF16-capable NVIDIA GPU. The native worker was exercised on an RTX A6000. Allow space for the CUDA environment, the roughly 10 GB model and training artifacts. A fresh checkout contains no weights.
 
-> **Scaffold status (2026-12-11):** the binding does not exist yet,
-> and the binding surface (DiT tower vs LM text tower) is still an
-> open decision. The only runnable check today is the model-lock
-> test below. The checkpoint and training sections describe the
-> route, mirroring Music 3 and Qwen4, and become runnable as
-> identity qualification and the binding land.
+## Install and verify
 
-## Identity check (runnable today)
+From the root of this repository, run the following commands. The downloader uses the locked Hugging Face revision and requests the files used by the BF16 path. The optional drafter and quantized variants are unnecessary.
 
-Use Python 3.12. This verifies the recorded base-model identity —
-components, config facts, revision and file hashes in
-`src/ace_sliders/model-lock.json` — with the standard library
-only.
-
-```bash
+```sh
 uv venv --python 3.12 .venv
-source .venv/bin/activate
-python -m pytest -q tests/test_model_lock.py
+. .venv/bin/activate
+uv pip install . pytest
+uv pip check
+python -m pytest -q tests
+export MODEL_DIR="$HOME/models/ace-music-v1-flash"
+ace-sliders download "$MODEL_DIR"
+ace-sliders verify "$MODEL_DIR"
 ```
 
-## CPU check (pending the binding)
+The examples below read the path from the shell. Keep the same working directory and environment for training and playback. To run offline after downloading, set `HF_HUB_OFFLINE=1`. The probe checks the runtime, the device and checkpoint layout. The command that performs a job checks full weight hashes before loading.
 
-Once the binding lands, the suite will run a small native ACE
-model, train with ParticleGAN, reload RAW weights, and replay a
-signed merge — the same shape as Music 3's suite:
-
-```bash
-uv pip install --torch-backend cpu -e . pytest
-python -m pytest -q
-ace-sliders inspect
-ace-sliders bind-check
+```sh
+python -m ace_sliders.probe <<JSON
+{"model":"ace-music-v1-flash","options":{"model_dir":"$MODEL_DIR"}}
+JSON
 ```
 
-## Native checkpoint and first run (pending qualification)
+## Render a song
 
-Install in a separate CUDA-enabled Python 3.12 environment. The
-canonical BF16 generation set (LM + DiT + decoder + drafter) is
-about 13.6 GiB of weights; a full hub download is about 23.5 GiB
-because it also carries the four quantized LM variants. Sizing for
-training (GPU class, host RAM, and whether a quantized LM is the
-training route) is settled at identity qualification and recorded
-here when it is.
+The worker reads one JSON object on standard input. Standard output contains one receipt. Progress goes to standard error. Use a file ending in `.mp3`, `.flac` or `.wav` in a writable directory.
 
-```bash
-uv pip install --torch-backend auto .
-export CUDA_VISIBLE_DEVICES=0
-snapshot=$(hf download ACE-Music/ACE-Music-V1-Flash --revision cbb0eeb497e34a60f384457fe0ba91754ed1bcf6)
+```sh
+ace-sample <<JSON
+{
+  "model": "ace-music-v1-flash",
+  "options": {"model_dir": "$MODEL_DIR", "device": "cuda:0"},
+  "scene": {
+    "prompt": "Warm jazz trio, a syncopated acoustic piano over upright bass and brushes, instrumental, live room",
+    "lyrics": "[Instrumental]",
+    "duration_sec": 4,
+    "seed": 5407
+  },
+  "output": "before.mp3"
+}
+JSON
 ```
 
-The training commands will use the same flags as Music 3. Set
-`NANOGPT_API_KEY` for the prompt writer and judge.
+The planner supports a combined description and lyrics of up to 4096 characters. Keep the prompt nonempty. The default duration is 30 seconds. Shorter runs are useful for checking wiring. Longer songs need more time and memory.
 
-```bash
-ace-vibe --snapshot "$snapshot" --vibe "warm lo-fi bedroom pop, tape hiss" --out ./runs/lofi
-ace-vibe --snapshot "$snapshot" --prompt "A song about the last train home." \
-  --adapter ./runs/lofi/slider.safetensors --strength 0
-ace-vibe --snapshot "$snapshot" --prompt "A song about the last train home." \
-  --adapter ./runs/lofi/slider.safetensors
+## Train a slider
+
+Use a fresh directory per experiment. This four-step example checks the complete pipeline quickly. For a normal fit, set `steps` to 1600 in a new directory. To resume an interrupted fit, repeat the original request unchanged.
+
+```sh
+ace-train <<JSON
+{
+  "model": "ace-music-v1-flash",
+  "options": {"model_dir": "$MODEL_DIR", "device": "cuda:0"},
+  "output_dir": "runs/brushes",
+  "operation": {
+    "base_model": "ace-music-v1-flash",
+    "type": "train_slider",
+    "concept_name": "Brushes and piano",
+    "neutral_prompt": "A soft instrumental groove",
+    "negative_prompt": "bright plucked guitar with a straight beat",
+    "positive_prompt": "warm acoustic jazz piano with brushed drums",
+    "hyperparams": {"training_formulation": "particle-joint2-r16-v1", "steps": 4, "seed": 1701}
+  }
+}
+JSON
 ```
 
-`particle-music-vibe --model ace-music-v1-flash` will use the same
-workflow once the backend is registered.
+Under `runs/brushes/run/`, the trainer writes `plans.json`, a private restart checkpoint `training.pt`, the portable `slider.safetensors` and its receipt `training.json`. Plans and receipts can contain the prompts. Only resume checkpoints you created and trust.
 
-## Alpha search (required before any publication)
+## Replay and combine
 
-Every fit runs the breaking-edge / best-strength search and records
-the result in the adapter's safetensors metadata (`alpha`, with its
-detail block), per the alpha-calibration spec in
-HyperGAN/particle-sliders PR #665. Serving applies
-effective dose = strength × alpha, so strength 1.0 is the searched
-best. Adapters published before this rule, or without a recorded
-alpha, are uncalibrated and are labelled as such.
-
-## Merge trained Vibe sliders
-
-```bash
-particle-slider merge --model ace-music-v1-flash \
-  --slider ./runs/first/slider.safetensors 1 \
-  --slider ./runs/second/slider.safetensors -0.5 \
-  --out ./runs/merged.safetensors
-ace-vibe --snapshot "$snapshot" --prompt "A song about the last train home." \
-  --adapter ./runs/merged.safetensors --strength 1
+```sh
+ace-sample <<JSON
+{
+  "model": "ace-music-v1-flash",
+  "options": {"model_dir": "$MODEL_DIR", "device": "cuda:0"},
+  "scene": {
+    "prompt": "Warm jazz trio, a syncopated acoustic piano over upright bass and brushes, instrumental, live room",
+    "lyrics": "[Instrumental]",
+    "duration_sec": 4,
+    "seed": 5407
+  },
+  "adapter": "runs/brushes/run/slider.safetensors",
+  "strength": 1,
+  "output": "after.mp3"
+}
+JSON
 ```
 
-Merged Vibe adapters preserve the two routed branches and their
-signed scales. The export binds to the same native checkpoint and
-targets.
+After training a second slider in `runs/second`, use the shared merge API. Choose a new output path. The resulting file can be passed to `ace-sample` as the adapter.
+
+```python
+from pathlib import Path
+from particle_slider_merging.task import merge
+
+sources = [
+    (Path("runs/brushes/run/slider.safetensors").resolve(), 0.8),
+    (Path("runs/second/run/slider.safetensors").resolve(), -0.25),
+]
+print(merge("ace-music-v1-flash", sources, Path("mix.safetensors").resolve()))
+```
+
+The [design notes](docs/DESIGN.md) explain calibration and the effect of negative weights. For hosted use or redistribution, review the community license, the [NOTICE](src/ace_sliders/NOTICE) and the [upstream attribution requirements](src/ace_sliders/LICENSE-ACE-MUSIC#3-distribution-and-attribution).
