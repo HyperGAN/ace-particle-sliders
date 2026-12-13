@@ -1,0 +1,221 @@
+"""Offline coverage of the planner host, editable stage, training and calibrated replay."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+import torch
+from particle_sliders import calibration, joint2
+from particle_sliders_vibe import digest, write_json
+from particle_sliders_vibe.music_workflow import pin
+from safetensors.torch import load_file, save_file
+
+from ace_sliders import assets, planner, planner_fit, planner_sample, planner_targets, planner_training, vibe
+
+
+def test_explicit_planner_host_identifies_the_surface_and_renderer(tmp_path):
+    options = dict(model_dir=tmp_path)
+    host = vibe.host(dict(options, formulation=planner.FORMULATION))
+    assert host.identity["formulation"] == planner.FORMULATION
+    assert host.identity["recipe"] == planner.RECIPE
+    assert host.sample_module == "ace_sliders.planner_sample" and host.history
+    assert "formulation" not in host.sample_options
+    assert host.identity["response"]["surface"] == "ace-flash-loop2-normalized-lm-output-v1"
+    assert host.identity["native_export"] == "calibrated-audio-v1"
+    assert vibe.host(options).identity["formulation"] == joint2.PROFILE
+    assert vibe.host(options).sample_module == "ace_sliders.sample"
+    with pytest.raises(ValueError):
+        vibe.host(dict(options, formulation=planner.FORMULATION, learning_rate=0.1))
+
+
+def test_only_the_native_planning_head_is_edited_and_the_override_is_always_removed():
+    class Runner:
+        vocabulary = None
+
+        def logits(self, hidden):
+            return hidden
+
+    runner = Runner()
+    lm = SimpleNamespace(loop_depth=2, runner=runner)
+    slider = SimpleNamespace(edit=lambda x, amount: x + amount)
+    with planner.attach(lm, slider, 0):
+        assert "logits" not in vars(runner)
+    with pytest.raises(RuntimeError):
+        with planner.attach(lm, slider, -0.25):
+            assert runner.logits(5) == 4.5
+            runner.vocabulary = [4, 5]
+            assert runner.logits(5) == 5
+            raise RuntimeError("interrupted")
+    assert "logits" not in vars(runner)
+    for invalid in (True, float("nan"), float("inf")):
+        with pytest.raises(ValueError), planner.attach(lm, slider, invalid):
+            pass
+
+
+def test_native_history_is_checked_before_training():
+    opts = dict(lyrics="Quiet words", seed=13, caption="lead guitar")
+    text = "<think>\ncaption: dry guitar\n</think>"
+    prefix = planner_sample.chat(opts["caption"], opts["lyrics"]) + text + "\n\n"
+    state = dict(
+        lm_complete=True,
+        music_tokens=[11, 3],
+        plan=text,
+        prefix=list(prefix),
+        condition=dict(lyrics=opts["lyrics"], caption="dry guitar"),
+    )
+
+    def run(job, observe):
+        assert job["options"] == opts
+        observe("checkpoint", state=state)
+        return {"status": "complete"}
+
+    lm = SimpleNamespace(run=run, encode=list)
+    song = planner_sample.plan(lm, opts, None, 0, capture=True)
+    assert song["plan_text"] == text
+    assert "plan_text" not in planner_sample.plan(lm, opts, None, 0)
+    clip = dict(semantic=song, sha256="a" * 64)
+    other = dict(
+        semantic=dict(song, plan_text="caption: piano", condition=dict(song["condition"], caption="piano")),
+        sha256="b" * 64,
+    )
+    selected = [
+        dict(
+            case=dict(lyrics="Quiet words\n", seed=13, neutral="lead guitar"),
+            neutral=clip,
+            winner=dict(caption="keys", positive=other),
+        )
+    ]
+    (row,) = planner_targets.teacher_rows(selected)
+    assert row["lyrics"] == opts["lyrics"] and row["takes"][0]["plan"] == text
+    state["prefix"] = []
+    with pytest.raises(ValueError, match="prefix"):
+        planner_sample.plan(lm, opts, None, 0, capture=True)
+    song["condition"]["lyrics"] = "other words"
+    with pytest.raises(ValueError, match="lyrics"):
+        planner_sample.plan(lm, opts, None, 0)
+    with pytest.raises(ValueError, match="history"):
+        planner_targets.teacher_rows(selected)
+
+
+def test_teacher_prefix_alignment_and_augmented_sources(monkeypatch):
+    calls = []
+
+    def states(runner, prefix, target):
+        calls.append((prefix, target))
+        return torch.zeros(len(target), 8)
+
+    monkeypatch.setattr(planner_targets, "_states", states)
+    lm = SimpleNamespace(first=100, last=105, encode=lambda text: list(text.encode()), runner=object())
+    row = dict(
+        lyrics="test",
+        takes=[dict(caption="a", plan="1" * 55, codes=[1, 2]), dict(caption="b", plan="22", codes=[3, 4])],
+        sources=["c", "d"],
+    )
+    bank = planner_targets.capture_pair(lm, row)
+    assert len(calls) == 10 and calls[0][1] == calls[1][1] == [49] * 55
+    assert calls[0][0] != calls[1][0] and len(calls[2][1]) == 48
+    assert calls[-2][1] == calls[-1][1] == [103, 104]
+    assert calls[-2][0] == list((planner_sample.chat("a", "test") + "1" * 55 + "\n\n").encode())
+    _, extra = planner_targets.expand([bank])
+    assert len(extra["plan.0.1"]) == len(extra["plan.0.0"]) == 48
+    row["takes"][0]["codes"] = [7]
+    with pytest.raises(ValueError, match="code"):
+        planner_targets.capture_pair(lm, row)
+
+
+def prepare_fit(folder, width):
+    folder.mkdir()
+    rows = [{"seed": 7}]
+    write_json(folder / "fit-inputs.json", dict(rows=rows))
+    rng = torch.Generator().manual_seed(11)
+    arrays = {}
+    for h in range(2):
+        for stage in planner.STAGES:
+            key = f"0.{stage}.{h}."
+            source = torch.randn(12, width, generator=rng).bfloat16()
+            arrays[key + "0"] = source
+            arrays[key + "1"] = source + 0.5
+            arrays[key + "target"] = torch.randint(100, (12,), generator=rng)
+            if stage == "plan":
+                arrays[key + "variant"] = source - 0.2
+    path = folder / "fit-targets.safetensors"
+    save_file(arrays, path)
+    write_json(folder / "fit-targets.json", dict(rows_sha256=digest(rows), targets=pin(folder, path)))
+    return rows
+
+
+def test_interrupted_and_uninterrupted_training_agree_and_bind_inputs(tmp_path, monkeypatch):
+    width = 32
+    monkeypatch.setattr(planner, "WIDTH", width)
+    monkeypatch.setattr(planner_training, "WIDTH", width)
+    table = torch.randn(120, width, generator=torch.Generator().manual_seed(314)).bfloat16()
+    monkeypatch.setattr(planner_training, "projection", lambda *_: table)
+    monkeypatch.setattr(assets, "runtime", lambda _: (tmp_path, torch.device("cpu")))
+
+    def interrupt(stage, message):
+        if message == "Trained 2 of 4 updates":
+            raise InterruptedError()
+
+    a, b = tmp_path / "resumed", tmp_path / "fresh"
+    rows = prepare_fit(a, width)
+    prepare_fit(b, width)
+    with pytest.raises(InterruptedError):
+        planner_fit.train(a, {}, rows, 4, 7, interrupt)
+    assert (a / "fit/00002/receipt.json").is_file()
+    with pytest.raises(ValueError, match="configuration"):
+        planner_fit.train(a, {}, rows, 4, 8, interrupt)
+    result = planner_fit.train(a, {}, rows, 4, 7, lambda *_: None)
+    fresh = planner_fit.train(b, {}, rows, 4, 7, lambda *_: None)
+    assert [r["step"] for r in result] == [1, 2, 3, 4]
+    assert planner_fit.train(a, {}, rows, 4, 7, lambda *_: pytest.fail("retrained")) == result
+    left = load_file(a / result[-1]["path"])
+    right = load_file(b / fresh[-1]["path"])
+    assert all(torch.equal(value, right[key]) for key, value in left.items())
+    assert left["branches.plan.up.weight"].abs().sum() > 0
+    assert table.grad is None
+    (a / "fit-targets.safetensors").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="receipt"):
+        planner_fit.train(a, {}, rows, 4, 7, interrupt)
+    (b / "fit/00002").rename(b / "another")
+    with pytest.raises(ValueError, match="Missing"):
+        planner_fit.train(b, {}, rows, 4, 7, interrupt)
+
+
+def test_only_qualified_planner_weights_replay_and_ties_are_valid(tmp_path):
+    raw = tmp_path / "raw.safetensors"
+    slider = planner.PlannerSlider([1.0, 1.0], "cpu")
+    planner.write_raw(raw, slider, 1600, "a" * 64)
+    assert planner.load(raw, "cpu", candidate=True)[1] == 1.0
+    with pytest.raises(ValueError):
+        planner.load(raw, "cpu")
+
+    def fields(alpha=0.5, confirmation="passed"):
+        return calibration.calibrate(
+            alpha,
+            method="music-development-search",
+            gain=0,
+            intact=True,
+            confirmation=confirmation,
+            confirmation_gain=-0.1,
+            sweep=[[0.25, None], [0.5, 0], [0.75, 0], [1.0, -0.1]],
+        )
+
+    path = calibration.stamp(raw, tmp_path / "serving.safetensors", fields())
+    net, alpha, meta = planner.load(path, "cpu")
+    assert alpha == 0.5 and meta["recipe"] == planner.RECIPE and not net.training
+    assert not any(t.requires_grad for t in net.parameters())
+    with pytest.raises(ValueError, match="uncalibrated"):
+        planner.load(path, "cpu", candidate=True)
+    for i, invalid in enumerate((fields(0.75), fields(confirmation="mixed"), fields(confirmation="failed"))):
+        bad = calibration.stamp(raw, tmp_path / f"bad-{i}.safetensors", invalid)
+        with pytest.raises(ValueError):
+            planner.load(bad, "cpu")
+    changed = load_file(path)
+    changed["particles"] += 1
+    forged = tmp_path / "modified.safetensors"
+    save_file(changed, forged, metadata={"audio_slider": json.dumps(meta)})
+    with pytest.raises(ValueError, match="checksum"):
+        planner.load(forged, "cpu")
+    save_file(changed, forged, metadata={"audio_slider": json.dumps(dict(meta, format="prototype"))})
+    with pytest.raises(ValueError, match="Incompatible"):
+        planner.load(forged, "cpu")

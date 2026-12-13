@@ -23,7 +23,7 @@ ace-vibe-train --model-dir "$MODEL_DIR" --vibe "acoustic piano with brushed drum
 - Resumable rank-16 ParticleGAN training, a separate portable safetensors slider and a training receipt.
 - Signed, weighted combinations of compatible ACE sliders. Each source keeps its original tensors and calibrated strength.
 
-The trainer observes the diffusion transformer's hidden states. A better numerical match does not guarantee that a listener will prefer a result. Check the music before sharing it. This repository contains no checkpoint weights, pretrained sliders or bundled audio.
+On a private Studio host with the ACE planner enabled, new Vibe fits adjust the arrangement before ACE writes its music codes. The receipt identifies the planner as `ace-planner-r16-v1`. Compare the words as well as the arrangement, since the singer can change lyrics. See [training and playback](docs/DESIGN.md) for the checks and limitations. This repository contains no checkpoint weights, pretrained sliders or bundled audio.
 
 ## Terms
 
