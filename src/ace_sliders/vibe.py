@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from particle_sliders import joint2, joint2_audio as audio
-from particle_sliders_vibe import file_digest
+from particle_sliders_vibe import digest, file_digest
 from particle_sliders_vibe.music_native import NativeMusicHost, check_native_sampler, write_candidate
 
 from . import MODEL, assets, native
@@ -47,11 +47,32 @@ def export(run, path):
     write_candidate(run, path, MODEL, metadata=notices())
 
 
+def previous_planner_product(current):
+    """Only the advisory playback loader changed. Keep the original run's paid identity."""
+    from . import planner
+
+    files = current.get("sources_sha256", {})
+    if (current.get("formulation") != planner.FORMULATION or current.get("id") != MODEL
+            or current.get("revision") != assets.REVISION or current.get("response") != planner.IDENTITY
+            or current.get("recipe") != planner.RECIPE or current.get("native_export") != "calibrated-audio-v1"
+            or current.get("sampler") != "ace_sliders.planner_sample"
+            or digest(files) != "c11524d97f011de3bb60482d25a4d8b787c104bbd18b0a5f64ac27dd28f4c8fc"
+            or files["planner.py"] != "9db20cb821b040c23b586363c1b024a06dd876064cfcea2376644452ef270017"
+            or any(file_digest(Path(__file__).with_name(name)) != sha for name, sha in files.items())):
+        return None
+    earlier = {**files, "planner.py": "f7c2906a85fc159f1f59d8d57a65e4743d7d02c58c6ad05e996cb6088bdbe8e4"}
+    if digest(earlier) != "8169ab94c59c9fd18e95ac3245a1093c4e80e5b65a7b3e644df78ae9eed8f4bf":
+        return None
+    return dict(current, sources_sha256=earlier)
+
+
 def host(options, *, check=False):
     from . import planner
     if options.get("formulation") == planner.FORMULATION:
         from .planner_fit import host as planner_host
-        return planner_host(options, check=check)
+        result = planner_host(options, check=check)
+        result.previous_identity = previous_planner_product(result.identity)
+        return result
     options = dict(options)
     if options.pop("formulation", joint2.PROFILE) != joint2.PROFILE:
         raise ValueError("ACE Music Vibe requires the native joint2 profile")

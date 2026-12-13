@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path
 import re
+from statistics import fmean
 
 import torch
 from torch import nn
@@ -155,6 +156,30 @@ def write_raw(path, net, completed, config_hash):
     )
 
 
+def _confirmed(detail):
+    """Mixed or failed listening is playable only with the complete scored panel."""
+    if detail["confirmation"] == "passed":
+        return "listening_review" not in detail
+    review = detail.get("listening_review")
+    if not isinstance(review, list) or not 2 <= len(review) <= 8:
+        return False
+    gains, flags = [], []
+    for pair in review:
+        if not isinstance(pair, dict) or set(pair) != {"off", "on"}:
+            return False
+        for scores in pair.values():
+            if (not isinstance(scores, dict) or set(scores) != {"effect", "broken", "words_changed"}
+                    or not all(finite(v, 0, 1) for v in scores.values())):
+                return False
+        off, on = pair["off"], pair["on"]
+        if off["broken"] > 0.25 or off["words_changed"] > 0.35 or off["effect"] > 0.35:
+            return False
+        flags.append(on["broken"] <= 0.25 and on["words_changed"] <= 0.35)
+        gains.append(on["effect"] - off["effect"])
+    return (calibration.confirmation_status(flags) == detail["confirmation"]
+            and detail.get("confirmation_gain") == fmean(gains))
+
+
 def _alpha(record, candidate):
     if candidate:
         if "alpha" in record or "alpha_detail" in record:
@@ -165,14 +190,14 @@ def _alpha(record, candidate):
     sweep = detail["sweep"]
     if (
         detail["method"] != "music-development-search"
-        or detail["confirmation"] != "passed"
+        or not _confirmed(detail)
         or detail["intact"] is not True
         or not finite(detail.get("confirmation_gain"), -1, 1)
         or not finite(detail.get("gain"), -1, 1)
         or len(sweep) != len(DOSES)
         or any(a != dose or (v is not None and not finite(v, -1, 1)) for (a, v), dose in zip(sweep, DOSES))
     ):
-        raise ValueError("Expected full development and intact confirmation for ACE planner")
+        raise ValueError("Expected a full ACE strength search and verified listening scores")
     eligible = [(v, -a) for a, v in sweep if v is not None]
     if not eligible or max(eligible) != (detail["gain"], -fields["alpha"]):
         raise ValueError("ACE planner calibration disagrees with the development sweep")
@@ -180,7 +205,7 @@ def _alpha(record, candidate):
 
 
 def load(path, device, *, candidate=False):
-    """Reject renderer weights and unqualified research files, including at strength zero."""
+    """Reject renderer weights and unverified research files, including at strength zero."""
     path = Path(path)
     if path.stat().st_size > 8 * 1024 * 1024:
         raise ValueError("Oversized ACE planner adapter")

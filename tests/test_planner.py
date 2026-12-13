@@ -22,6 +22,15 @@ def test_explicit_planner_host_identifies_the_surface_and_renderer(tmp_path):
     assert "formulation" not in host.sample_options
     assert host.identity["response"]["surface"] == "ace-flash-loop2-normalized-lm-output-v1"
     assert host.identity["native_export"] == "calibrated-audio-v1"
+    prior = host.previous_identity
+    assert prior["sources_sha256"]["planner.py"] == "f7c2906a85fc159f1f59d8d57a65e4743d7d02c58c6ad05e996cb6088bdbe8e4"
+    assert {key for key in prior if prior[key] != host.identity[key]} == {"sources_sha256"}
+    files = host.identity["sources_sha256"]
+    assert {name for name in files if prior["sources_sha256"][name] != files[name]} == {"planner.py"}
+    for key in ("revision", "response", "recipe", "sampler", "native_export"):
+        assert vibe.previous_planner_product({**host.identity, key: "changed"}) is None
+    for changed in ("planner.py", "planner_sample.py", "planner_fit.py"):
+        assert vibe.previous_planner_product(dict(host.identity, sources_sha256={**files, changed:"0" * 64})) is None
     assert vibe.host(options).identity["formulation"] == joint2.PROFILE
     assert vibe.host(options).sample_module == "ace_sliders.sample"
     with pytest.raises(ValueError):
@@ -179,6 +188,31 @@ def test_interrupted_and_uninterrupted_training_agree_and_bind_inputs(tmp_path, 
     (b / "fit/00002").rename(b / "another")
     with pytest.raises(ValueError, match="Missing"):
         planner_fit.train(b, {}, rows, 4, 7, interrupt)
+
+
+@pytest.mark.parametrize("status", ["mixed", "failed"])
+def test_scored_final_listening_can_warn_without_changing_alpha(tmp_path, status):
+    raw = tmp_path / "raw.safetensors"
+    planner.write_raw(raw, planner.PlannerSlider([1.0, 1.0], "cpu"), 1600, "a" * 64)
+    baseline = dict(effect=0.25, broken=0.2, words_changed=0.30)
+    on = dict(baseline, effect=0.75, words_changed=0.4)
+    pairs = [dict(off=baseline, on=on), dict(off=baseline, on=baseline if status == "mixed" else on)]
+    fields = calibration.calibrate(0.5, method="music-development-search", gain=0.25, intact=True,
+                                   confirmation=status, confirmation_gain=0.25 if status == "mixed" else 0.5,
+                                   listening_review=pairs, sweep=[[0.25, 0.0], [0.5, 0.25], [0.75, None], [1.0, None]])
+    path = calibration.stamp(raw, tmp_path / "warned.safetensors", fields)
+    _, alpha, record = planner.load(path, "cpu")
+    assert alpha == 0.5 and record["alpha_detail"]["confirmation"] == status
+    assert record["alpha_detail"]["listening_review"] == pairs
+    for i, changes in enumerate([
+        dict(confirmation="passed"), dict(confirmation="not-run"), dict(confirmation_gain=-0.5),
+        dict(listening_review=pairs[:1]), dict(intact=False),
+        dict(listening_review=[pairs[0], dict(pairs[1], on=dict(on, words_changed=None))]),
+    ]):
+        metadata = dict(fields, alpha_detail=dict(fields["alpha_detail"], **changes))
+        invalid = calibration.stamp(raw, tmp_path / f"invalid-{i}.safetensors", metadata)
+        with pytest.raises(ValueError):
+            planner.load(invalid, "cpu")
 
 
 def test_only_qualified_planner_weights_replay_and_ties_are_valid(tmp_path):

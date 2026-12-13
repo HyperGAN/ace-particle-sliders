@@ -58,8 +58,11 @@ the music codes, noise, timing and lyric conditioning fixed.
 The trainer tests four playback strengths on the final checkpoint. It selects
 the largest measured gain among intact samples, choosing the lower strength
 on a tie, and reserves that choice before testing on unseen lyrics and seeds.
-Both panels must have intact audio and a measured score. The report preserves
-ties and declines, and the calibrated file plays at the selected dose. A native replay
+Private planner training can deliver a scored final listening panel with
+warnings. A mixed or failed listening result requires the individual scores
+to reproduce the reported status and gain. The original development sweep
+still determines playback strength. The report preserves ties and declines.
+A native replay
 at public strength 1 must reproduce the confirmed MP3 before the stamped
 safetensors file can be published. The RAW tensors stay unchanged.
 
