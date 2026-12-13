@@ -32,9 +32,11 @@ For each winning pair the trainer uses both original music-code trajectories.
 At each solver tap it changes only the planned DiT caption while holding
 the music codes, noise, timing and lyric conditioning fixed.
 
-The trainer compares four checkpoint milestones on common development songs,
-selects a strength, and reserves the choice before testing on unseen lyrics and
-seeds. Positive gain and intact audio are required in both panels. A native replay
+The trainer tests four playback strengths on the final checkpoint. It selects
+the largest measured gain among intact samples, choosing the lower strength
+on a tie, and reserves that choice before testing on unseen lyrics and seeds.
+Both panels must have intact audio and a measured score. The report preserves
+ties and declines, and the calibrated file plays at the selected dose. A native replay
 at public strength 1 must reproduce the confirmed MP3 before the stamped
 safetensors file can be published. The RAW tensors stay unchanged.
 

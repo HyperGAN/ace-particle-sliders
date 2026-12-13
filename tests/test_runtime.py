@@ -228,18 +228,20 @@ def test_music_vibe_binds_heard_plans_and_exports_native_checkpoints(small, tmp_
     assert joint2_audio.read_record(raw)["completed_steps"] == 1
     with pytest.raises(ValueError, match="Calibrated alpha"):
         merge.identity(raw, MODEL)
-    fields = calibration.calibrate(0.5, method="music-development-search", gain=0.4, sweep=[[0.5, 0.4]],
-                                   intact=True, confirmation="passed", confirmation_gain=0.2)
-    released = calibration.stamp(raw, tmp_path / "release.safetensors", fields)
-    assert merge.identity(released, MODEL)["model"] == MODEL
-    with safe_open(str(released), framework="pt") as file:
-        assert "LICENSE-ACE-MUSIC" in file.metadata()
     probe = torch.randn(1, 4, 16)
-    with joint2_audio.load_slider(raw, native.projections(small), MODEL, native.IDENTITY) as slider:
-        with slider.scaled(0.5):
-            expected = small(probe)
-    with merge.rack(small, released, 1.0):
-        assert torch.equal(small(probe), expected)
+    for i, (alpha, gain, fresh) in enumerate([(0.5, 0.4, 0.2), (0.25, 0.0, 0.0), (0.75, -0.4, -0.1)]):
+        fields = calibration.calibrate(alpha, method="music-development-search", gain=gain, sweep=[[alpha, gain]],
+                                       intact=True, confirmation="passed", confirmation_gain=fresh)
+        released = calibration.stamp(raw, tmp_path / f"release-{i}.safetensors", fields)
+        assert merge.identity(released, MODEL)["model"] == MODEL
+        with safe_open(str(released), framework="pt") as file:
+            assert "LICENSE-ACE-MUSIC" in file.metadata()
+            assert merge._record(file.metadata())[1] == fields
+        with joint2_audio.load_slider(raw, native.projections(small), MODEL, native.IDENTITY) as slider:
+            with slider.scaled(alpha):
+                expected = small(probe)
+        with merge.rack(small, released, 1.0):
+            assert torch.equal(small(probe), expected)
     assert host.fit(tmp_path, rows, 2, 27, lambda *_: None) == checkpoints
     assert len(recorded) == 2
     selected[0]["neutral"]["semantic"]["seed"] = 7
@@ -247,12 +249,22 @@ def test_music_vibe_binds_heard_plans_and_exports_native_checkpoints(small, tmp_
         host.rows(selected)
 
 
-def test_music_vibe_rejects_unconfirmed_dose():
+@pytest.mark.parametrize("field, value", [
+    ("confirmation", "failed"), ("confirmation", "mixed"), ("intact", False),
+    ("gain", None), ("gain", False), ("gain", -1.01), ("gain", 1.01), ("gain", float("nan")),
+    ("confirmation_gain", None), ("confirmation_gain", True), ("confirmation_gain", -1.01),
+    ("confirmation_gain", 1.01), ("confirmation_gain", float("inf")), ("confirmation_gain", "0"),
+    ("sweep", [[0.5, 0.2]]),
+])
+def test_music_vibe_rejects_invalid_or_unconfirmed_dose(field, value):
     from particle_sliders import calibration, joint2, joint2_audio
     fields = calibration.calibrate(0.5, method="music-development-search", gain=0.3, sweep=[[0.5, 0.3]],
-                                   intact=True, confirmation="failed", confirmation_gain=-0.1)
+                                   intact=True, confirmation="passed", confirmation_gain=-0.1)
+    fields["alpha_detail"][field] = value
+    if field == "gain":
+        fields["alpha_detail"]["sweep"][0][1] = value
     record = dict(format=joint2_audio.FORMAT, model=MODEL, base=native.IDENTITY, targets=list(native.TARGETS),
                   pg_version=joint2.PG_VERSION, formulation=joint2.geometry(), completed_steps=2,
                   pg_sources_sha256="0" * 64, init_receipt_sha256="0" * 64, **fields)
-    with pytest.raises(ValueError, match="confirmed"):
+    with pytest.raises(ValueError):
         merge._record({"audio_slider": json.dumps(record)})

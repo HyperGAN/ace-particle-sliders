@@ -29,10 +29,10 @@ def _record(header):
     calibration = dose.validate(record)
     detail = calibration["alpha_detail"]
     if detail.get("method") == "music-development-search":
-        gain = detail.get("confirmation_gain")
+        # Both panels must be intact. Their scores measure a signed difference.
+        gains = (detail.get("gain"), detail.get("confirmation_gain"))
         if (detail.get("intact") is not True or detail["confirmation"] != "passed"
-                or type(gain) not in (float, int) or not 0 < gain <= 1
-                or not 0 < (detail.get("gain") or 0) <= 1
+                or not all(type(gain) in (float, int) and -1 <= gain <= 1 for gain in gains)
                 or calibration["alpha"] not in (0.25, 0.5, 0.75, 1.0)):
             raise ValueError("Expected confirmed ACE Music Vibe calibration")
     elif detail.get("method") != METHOD:
