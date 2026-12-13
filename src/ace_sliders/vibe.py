@@ -48,6 +48,10 @@ def export(run, path):
 
 
 def host(options, *, check=False):
+    from . import planner
+    if options.get("formulation") == planner.FORMULATION:
+        from .planner_fit import host as planner_host
+        return planner_host(options, check=check)
     options = dict(options)
     if options.pop("formulation", joint2.PROFILE) != joint2.PROFILE:
         raise ValueError("ACE Music Vibe requires the native joint2 profile")

@@ -10,7 +10,30 @@ The runtime is based on [ACE Music](https://acemusic.ai) v1 Flash. The [model lo
 
 The stages load in sequence. Each job verifies the runtime files before loading them. Unexpected language model shards and loop-state overrides are rejected. The CUDA worker uses eager DiT execution so the particle branches see each native projection call.
 
-## Choosing projections
+## Private ACE planner
+
+When a private worker sets the native Vibe option `formulation` to
+`ace-planner-r16-v1`, the song planner learns from the accepted pairs.
+The sampler records the exact plan and music codes for each take. For each
+prefix of either take the frozen language model predicts the next token under
+both captions. The trainer also varies the source caption for the first 48
+plan positions. Alternate captions are used only to collect training states.
+
+The two rank-16 residuals share a particle bank and mixing network. AdamW
+at 0.0015 trains on batches of 64 positions. The plan loss combines the
+next-token distribution over both contexts' top 96 predictions and the
+observed token with a hidden-state loss. Music codes supply an auxiliary
+hidden-state loss. The base model and output table stay frozen.
+
+For playback the normalized final language model state receives the learned
+plan residual at twice the calibrated dose during text planning only.
+The unmodified music head generates codes for this plan. At zero strength
+the hook is absent. The supplied lyrics go to ACE unchanged, but the sung
+words can differ. Listening checks for changed words and damaged audio
+remain mandatory. Use a planner adapter on its own with the matching native
+sampler. Planner weights cannot be merged into DiT projections.
+
+## Diffusion transformer projections
 
 The 24-layer DiT has six full-attention blocks at zero-based indices 3, 7, 11, 15, 19 and 23. The four linear modules in each block have the following geometry.
 
@@ -28,7 +51,7 @@ The other 18 blocks use gated linear attention with a fused QKV projection. They
 The writer creates original songs with a neutral caption and three treatments
 per song. The native renderer records each plan with its audio. The listening
 judge checks effect, lyrics, audio integrity and preservation of context.
-For each winning pair the trainer uses both original music-code trajectories.
+For each winning pair the DiT trainer uses both original music-code trajectories.
 At each solver tap it changes only the planned DiT caption while holding
 the music codes, noise, timing and lyric conditioning fixed.
 
