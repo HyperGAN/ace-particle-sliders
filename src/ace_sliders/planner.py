@@ -17,6 +17,7 @@ from particle_sliders import calibration, joint2
 from . import MODEL, assets
 
 FORMULATION = "ace-planner-r16-v1"
+MUSIC_ONLY_RUBRIC = "ordered-audio-json-v2"
 FORMAT = "ace-music-planner-particle-v1"
 WIDTH = 2048
 STAGES = ("plan", "music")
@@ -157,8 +158,11 @@ def write_raw(path, net, completed, config_hash):
 
 
 def _confirmed(detail):
-    """Mixed or failed listening is playable only with the complete scored panel."""
-    if detail["confirmation"] == "passed":
+    """Check every new panel against its original scores, including lyric measurements."""
+    music_only = detail.get("audio_rubric") == MUSIC_ONLY_RUBRIC
+    if "audio_rubric" in detail and not music_only:
+        return False
+    if not music_only and detail["confirmation"] == "passed":
         return "listening_review" not in detail
     review = detail.get("listening_review")
     if not isinstance(review, list) or not 2 <= len(review) <= 8:
@@ -172,9 +176,9 @@ def _confirmed(detail):
                     or not all(finite(v, 0, 1) for v in scores.values())):
                 return False
         off, on = pair["off"], pair["on"]
-        if off["broken"] > 0.25 or off["words_changed"] > 0.35 or off["effect"] > 0.35:
+        if off["broken"] > 0.25 or off["effect"] > 0.35 or (not music_only and off["words_changed"] > 0.35):
             return False
-        flags.append(on["broken"] <= 0.25 and on["words_changed"] <= 0.35)
+        flags.append(on["broken"] <= 0.25 and (music_only or on["words_changed"] <= 0.35))
         gains.append(on["effect"] - off["effect"])
     return (calibration.confirmation_status(flags) == detail["confirmation"]
             and detail.get("confirmation_gain") == fmean(gains))
