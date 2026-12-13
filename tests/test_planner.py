@@ -7,7 +7,8 @@ import pytest
 import torch
 from particle_sliders import calibration, joint2
 from particle_sliders_vibe import digest, write_json
-from particle_sliders_vibe.music_workflow import pin
+from particle_sliders_vibe.music_judge import MUSIC_ONLY_RUBRIC
+from particle_sliders_vibe.music_workflow import intact, music_calibration, pin, select_music_strength
 from safetensors.torch import load_file, save_file
 
 from ace_sliders import assets, planner, planner_fit, planner_sample, planner_targets, planner_training, vibe
@@ -225,12 +226,24 @@ def test_music_only_checks_raw_measurements_and_uses_only_audio_for_flags(tmp_pa
     baseline = dict(effect=0.25, broken=0.25, words_changed=1)
     pairs = [dict(off=baseline, on=dict(baseline, effect=0.5, broken=.26 if i < defects else .25))
              for i in range(2)]
-    fields = calibration.calibrate(0.5, method="music-development-search", gain=.25, intact=True,
-                                   confirmation=status, confirmation_gain=.25, audio_rubric="ordered-audio-json-v2",
-                                   listening_review=pairs, sweep=[[0.25, 0.0], [0.5, 0.25], [0.75, None], [1.0, None]])
+    checkpoint = dict(step=1600, **pin(tmp_path, raw))
+    trials = [
+        dict(raw=checkpoint, strength=strength, mean_gain=gain,
+             intact=intact(dict(baseline, effect=.25 + gain, broken=damage), MUSIC_ONLY_RUBRIC))
+        for strength, gain, damage in [(.25, 0, .25), (.5, .25, .25), (.75, .5, .26), (1., .5, .3)]
+    ]
+    best = select_music_strength(checkpoint, trials)
+    confirmation = dict(
+        mean_gain=.25, intact=all(intact(p["on"], MUSIC_ONLY_RUBRIC) for p in pairs),
+        pairs=[dict(off_reading=dict(scores=p["off"]), on_reading=dict(scores=p["on"])) for p in pairs],
+    )
+    fields = music_calibration(best, confirmation, trials, audio_rubric=MUSIC_ONLY_RUBRIC)
     path = calibration.stamp(raw, tmp_path / "scored.safetensors", fields)
     _, alpha, record = planner.load(path, "cpu")
     assert alpha == .5 and record["alpha_detail"]["listening_review"] == pairs
+    assert record["alpha_detail"]["audio_rubric"] == "ordered-audio-json-v2"
+    assert record["alpha_detail"]["confirmation"] == status
+    assert record["alpha_detail"]["sweep"] == [[.25, 0], [.5, .25], [.75, None], [1., None]]
     for changes in [
         dict(confirmation="failed" if status == "passed" else "passed"),
         dict(confirmation_gain=.5), dict(audio_rubric="unknown"), dict(listening_review=None),
