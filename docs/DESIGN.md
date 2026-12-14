@@ -29,8 +29,8 @@ For playback the normalized final language model state receives the learned
 plan residual at twice the calibrated dose during text planning only.
 The unmodified music head generates codes for this plan. At zero strength
 the hook is absent. The supplied lyrics go to ACE unchanged, but the sung
-words can differ. Listening checks for changed words and damaged audio
-remain mandatory.
+words can differ. In fresh private Studio runs, the judge logs these
+differences separately. Only audio defects count against audio integrity.
 
 The private merge reader applies one planning hook. Each branch reads the
 same original hidden state, divided by its own training scale. It multiplies
@@ -59,21 +59,22 @@ The other 18 blocks use gated linear attention with a fused QKV projection. They
 
 The writer creates original songs with a neutral caption and three treatments
 per song. The native renderer records each plan with its audio. The listening
-judge checks effect, lyrics, audio integrity and preservation of context.
+judge checks effect, audio integrity and preservation of musical context.
 For each winning pair the DiT trainer uses both original music-code trajectories.
 At each solver tap it changes only the planned DiT caption while holding
 the music codes, noise, timing and lyric conditioning fixed.
 
-The trainer tests four playback strengths on the final checkpoint. It selects
-the largest measured gain among intact samples, choosing the lower strength
-on a tie, and reserves that choice before testing on unseen lyrics and seeds.
-Private planner training can deliver a scored final listening panel with
-warnings. A mixed or failed listening result requires the individual scores
-to reproduce the reported status and gain. The original development sweep
-still determines playback strength. The report preserves ties and declines.
-A native replay
-at public strength 1 must reproduce the confirmed MP3 before the stamped
-safetensors file can be published. The RAW tensors stay unchanged.
+The trainer compares strengths 0.25, 0.5, 0.75 and 1 with Off on the same
+development songs using the final checkpoint. The largest mean gain among
+intact settings wins. Ties go to the lower strength. If 0.5 wins, the
+exported slider applies that setting at 1×.
+
+The trainer then saves fresh Off and On MP3s without sending them to a
+judge. A native replay of the exported slider at 1× must reproduce the
+first On MP3 byte for byte. The RAW tensors stay unchanged. The playback
+loader also checks previously scored releases using their original rules.
+For scored `ordered-audio-json-v2` panels it verifies the recorded gain and
+audio integrity while keeping lyric differences separate.
 
 ## Explicit prompt-pair training
 

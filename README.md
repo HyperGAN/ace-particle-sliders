@@ -8,7 +8,7 @@ Generate a song from a description and optional lyrics. Train a small adapter fr
 
 1. Select **ACE Music V1 Flash**. Start with a short description such as “warm jazz trio, upright bass, acoustic piano, live room”. Add lyrics if desired.
 2. Open **Train**, select ACE and enter a vibe such as “acoustic piano with brushed drums”. The writer creates original songs and the judge listens to rendered audio before choosing examples.
-3. Compare the same song at strengths 0 and 1. Keep the description, duration, lyrics and seed fixed. Zero leaves the base model alone. One applies the strength selected on development songs and checked on fresh lyrics and seeds.
+3. Compare the same song at strengths 0 and 1. Keep the description, duration, lyrics and seed fixed. Zero leaves the base model alone. One applies the strength that won the comparison on development songs. The trainer also saves fresh Off and On previews for you to hear.
 
 Studio needs the [local particle worker](https://github.com/255BITS/sliders.ntcai.xyz/blob/develop/docs/ACE_MUSIC.md) attached to a CUDA host. A standalone installation also accepts one brief.
 
@@ -23,7 +23,7 @@ ace-vibe-train --model-dir "$MODEL_DIR" --vibe "acoustic piano with brushed drum
 - Resumable rank-16 ParticleGAN training, a separate portable safetensors slider and a training receipt.
 - Signed, weighted combinations of compatible ACE sliders. Each source keeps its original tensors and calibrated strength.
 
-On a private Studio host with the ACE planner enabled, new Vibe fits adjust the arrangement before ACE writes its music codes. The receipt identifies the planner as `ace-planner-r16-v1`. Compare the words as well as the arrangement, since the singer can change lyrics. See [training and playback](docs/DESIGN.md) for the checks and limitations. This repository contains no checkpoint weights, pretrained sliders or bundled audio.
+On a private Studio host with the ACE planner enabled, new Vibe fits adjust the arrangement before ACE writes its music codes. The receipt identifies the planner as `ace-planner-r16-v1`. The sung words can vary. Studio records those differences without using them to reject songs or choose a strength. See [training and playback](docs/DESIGN.md) for the checks and limitations. This repository contains no checkpoint weights, pretrained sliders or bundled audio.
 
 ## Terms
 

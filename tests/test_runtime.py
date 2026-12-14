@@ -242,6 +242,18 @@ def test_music_vibe_binds_heard_plans_and_exports_native_checkpoints(small, tmp_
                 expected = small(probe)
         with merge.rack(small, released, 1.0):
             assert torch.equal(small(probe), expected)
+    fields = calibration.calibrate(.5, method="music-development-only", gain=.3, intact=True,
+                                   sweep=[[.25, 0], [.5, .3], [.75, .1], [1., None]])
+    preview = calibration.stamp(raw, tmp_path / "preview.safetensors", fields)
+    assert merge.identity(preview, MODEL)["model"] == MODEL
+    with joint2_audio.load_slider(raw, native.projections(small), MODEL, native.IDENTITY) as slider:
+        with slider.scaled(.5):
+            expected = small(probe)
+    with merge.rack(small, preview, 1.0):
+        assert torch.equal(small(probe), expected)
+    wrong = calibration.stamp(raw, tmp_path / "wrong.safetensors", dict(fields, alpha=.75))
+    with pytest.raises(ValueError, match="best intact"):
+        merge.identity(wrong, MODEL)
     assert host.fit(tmp_path, rows, 2, 27, lambda *_: None) == checkpoints
     assert len(recorded) == 2
     selected[0]["neutral"]["semantic"]["seed"] = 7
