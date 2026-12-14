@@ -30,7 +30,7 @@ def read(name):
 def test_short_music_fit_and_generation(filename, memory, verification):
     entry = read(filename)
     box, job, measured = (entry[k] for k in ("box", "workload", "measurement"))
-    assert box == {"gpu": "A10", "cpu": 1, "memory": memory}
+    assert box == {"gpu": "A10", "cpu": .5 if memory == 3072 else 1, "memory": memory}
     assert job["checkpoint_sha256"] == digest(assets.FILES)
     assert job["model_revision"] == assets.REVISION
     assert job["verification"] == verification
@@ -67,7 +67,7 @@ def test_short_music_fit_and_generation(filename, memory, verification):
     )
     assert 0 < measured["app_usd"] < 1
     assert measured["backprop_timer"] == "optimizer"
-    assert measured["worker_hour_usd"] == {3072: 1.0613, 6144: 1.0853}[memory]
+    assert measured["worker_hour_usd"] == {3072: 1.03765, 6144: 1.0853}[memory]
     phases = measured["phases"]
     assert set(phases) == {"training", "setup", "control", "attached"}
     assert all(p["seconds"] > 0 and p["device_peak_mib"] > 0 for p in phases.values())
@@ -82,3 +82,17 @@ def test_cost_and_size_are_separate_runs():
     assert small["adapter_sha256"] != cheap["adapter_sha256"]
     assert small["profile_sha256"] != cheap["profile_sha256"]
     assert cheap["app_usd"] < small["app_usd"]
+
+
+def test_half_core_request_covers_optimizer_and_five_decoded_samples():
+    entry = read("modal-boxes.json")
+    evidence = entry["evidence"]
+    assert evidence["screen"] == "audio_inconclusive"
+    assert evidence["attached_samples"] == evidence["changed"] == 2
+    assert evidence["neutral_checks"] == 1
+    m = entry["measurement"]
+    replay = sum(m["phases"][arm]["seconds"] for arm in ("control", "attached"))
+    assert replay == pytest.approx(evidence["replay_s"], abs=.001)
+    price = (m["backprop_seconds"] + replay) * m["worker_hour_usd"] / 3600
+    assert price == pytest.approx(evidence["fit_replay_worker_usd"], abs=1e-6)
+    assert 0 < price <= m["app_usd"]
