@@ -55,16 +55,15 @@ For each winning pair the DiT trainer uses both original music-code trajectories
 At each solver tap it changes only the planned DiT caption while holding
 the music codes, noise, timing and lyric conditioning fixed.
 
-The trainer tests four playback strengths on the final checkpoint. It selects
-the largest measured gain among intact samples, choosing the lower strength
-on a tie, and reserves that choice before testing on unseen lyrics and seeds.
-Private planner training can deliver a scored final listening panel with
-warnings. A mixed or failed listening result requires the individual scores
-to reproduce the reported status and gain. The original development sweep
-still determines playback strength. The report preserves ties and declines.
-A native replay
-at public strength 1 must reproduce the confirmed MP3 before the stamped
-safetensors file can be published. The RAW tensors stay unchanged.
+The trainer compares strengths 0.25, 0.5, 0.75 and 1 with Off on the same
+development songs using the final checkpoint. The largest mean gain among
+intact settings wins. Ties go to the lower strength. If 0.5 wins, the
+exported slider applies that setting at 1×.
+
+The trainer then saves fresh Off and On MP3s without sending them to a
+judge. A native replay of the exported slider at 1× must reproduce the
+first On MP3 byte for byte. The RAW tensors stay unchanged. The playback
+loader also accepts previously scored releases with their original reviews.
 
 ## Explicit prompt-pair training
 

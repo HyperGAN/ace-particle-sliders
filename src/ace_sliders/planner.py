@@ -13,6 +13,7 @@ from torch import nn
 from safetensors import safe_open
 from safetensors.torch import save_file
 from particle_sliders import calibration, joint2
+from particle_sliders_vibe.music_workflow import PREVIEW_METHOD, preview_alpha
 
 from . import MODEL, assets
 
@@ -187,6 +188,8 @@ def _alpha(record, candidate):
         return 1.0
     fields = calibration.validate(record)
     detail = fields["alpha_detail"]
+    if detail["method"] == PREVIEW_METHOD:
+        return preview_alpha(fields)
     sweep = detail["sweep"]
     if (
         detail["method"] != "music-development-search"

@@ -22,15 +22,17 @@ def test_explicit_planner_host_identifies_the_surface_and_renderer(tmp_path):
     assert "formulation" not in host.sample_options
     assert host.identity["response"]["surface"] == "ace-flash-loop2-normalized-lm-output-v1"
     assert host.identity["native_export"] == "calibrated-audio-v1"
-    prior = host.previous_identity
+    recent, prior = host.previous_identities
+    assert recent["sources_sha256"]["planner.py"] == "9db20cb821b040c23b586363c1b024a06dd876064cfcea2376644452ef270017"
+    assert {key for key in recent if recent[key] != host.identity[key]} == {"sources_sha256"}
     assert prior["sources_sha256"]["planner.py"] == "f7c2906a85fc159f1f59d8d57a65e4743d7d02c58c6ad05e996cb6088bdbe8e4"
     assert {key for key in prior if prior[key] != host.identity[key]} == {"sources_sha256"}
     files = host.identity["sources_sha256"]
     assert {name for name in files if prior["sources_sha256"][name] != files[name]} == {"planner.py"}
     for key in ("revision", "response", "recipe", "sampler", "native_export"):
-        assert vibe.previous_planner_product({**host.identity, key: "changed"}) is None
+        assert not vibe.previous_planner_products({**host.identity, key: "changed"})
     for changed in ("planner.py", "planner_sample.py", "planner_fit.py"):
-        assert vibe.previous_planner_product(dict(host.identity, sources_sha256={**files, changed:"0" * 64})) is None
+        assert not vibe.previous_planner_products(dict(host.identity, sources_sha256={**files, changed:"0" * 64}))
     assert vibe.host(options).identity["formulation"] == joint2.PROFILE
     assert vibe.host(options).sample_module == "ace_sliders.sample"
     with pytest.raises(ValueError):
@@ -188,6 +190,25 @@ def test_interrupted_and_uninterrupted_training_agree_and_bind_inputs(tmp_path, 
     (b / "fit/00002").rename(b / "another")
     with pytest.raises(ValueError, match="Missing"):
         planner_fit.train(b, {}, rows, 4, 7, interrupt)
+
+
+def test_planner_plays_the_best_development_strength_without_a_final_score(tmp_path):
+    raw = tmp_path / "raw.safetensors"
+    planner.write_raw(raw, planner.PlannerSlider([1., 1.], "cpu"), 1600, "a" * 64)
+    fields = calibration.calibrate(.5, method="music-development-only", gain=.25, intact=True,
+                                   sweep=[[.25, 0], [.5, .25], [.75, .25], [1., None]])
+    path = calibration.stamp(raw, tmp_path / "preview.safetensors", fields)
+    _, alpha, record = planner.load(path, "cpu")
+    assert alpha == .5 and record["alpha_detail"]["confirmation"] == "not-run"
+    assert "confirmation_gain" not in record["alpha_detail"]
+    with pytest.raises(ValueError):
+        planner.load(path, "cpu", candidate=True)
+    for i, change in enumerate([dict(confirmation="passed"), dict(confirmation_gain=0),
+                                dict(listening_review=[]), dict(sweep=[[.5, .25]]), dict(intact=False)]):
+        metadata = dict(fields, alpha_detail=dict(fields["alpha_detail"], **change))
+        invalid = calibration.stamp(raw, tmp_path / f"invalid-{i}.safetensors", metadata)
+        with pytest.raises(ValueError):
+            planner.load(invalid, "cpu")
 
 
 @pytest.mark.parametrize("status", ["mixed", "failed"])

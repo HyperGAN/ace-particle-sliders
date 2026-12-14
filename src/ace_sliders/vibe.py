@@ -47,8 +47,8 @@ def export(run, path):
     write_candidate(run, path, MODEL, metadata=notices())
 
 
-def previous_planner_product(current):
-    """Only the advisory playback loader changed. Keep the original run's paid identity."""
+def previous_planner_products(current):
+    """Recognize the two exact earlier playback loaders, with all seven other files unchanged."""
     from . import planner
 
     files = current.get("sources_sha256", {})
@@ -56,14 +56,22 @@ def previous_planner_product(current):
             or current.get("revision") != assets.REVISION or current.get("response") != planner.IDENTITY
             or current.get("recipe") != planner.RECIPE or current.get("native_export") != "calibrated-audio-v1"
             or current.get("sampler") != "ace_sliders.planner_sample"
-            or digest(files) != "c11524d97f011de3bb60482d25a4d8b787c104bbd18b0a5f64ac27dd28f4c8fc"
-            or files["planner.py"] != "9db20cb821b040c23b586363c1b024a06dd876064cfcea2376644452ef270017"
+            or digest(files) != "67bd561adfcfa20b023466000df437def07ae55707375758ba528bbaf478aeb9"
+            or files["planner.py"] != "f9e28105efb054b5310f2f4ab18c4f1f05d737d27988ffe3505c129da32591f1"
             or any(file_digest(Path(__file__).with_name(name)) != sha for name, sha in files.items())):
-        return None
-    earlier = {**files, "planner.py": "f7c2906a85fc159f1f59d8d57a65e4743d7d02c58c6ad05e996cb6088bdbe8e4"}
-    if digest(earlier) != "8169ab94c59c9fd18e95ac3245a1093c4e80e5b65a7b3e644df78ae9eed8f4bf":
-        return None
-    return dict(current, sources_sha256=earlier)
+        return ()
+    products = []
+    for loader, manifest in (
+        ("9db20cb821b040c23b586363c1b024a06dd876064cfcea2376644452ef270017",
+         "c11524d97f011de3bb60482d25a4d8b787c104bbd18b0a5f64ac27dd28f4c8fc"),
+        ("f7c2906a85fc159f1f59d8d57a65e4743d7d02c58c6ad05e996cb6088bdbe8e4",
+         "8169ab94c59c9fd18e95ac3245a1093c4e80e5b65a7b3e644df78ae9eed8f4bf"),
+    ):
+        earlier = {**files, "planner.py": loader}
+        if digest(earlier) != manifest:
+            return ()
+        products.append(dict(current, sources_sha256=earlier))
+    return tuple(products)
 
 
 def host(options, *, check=False):
@@ -71,7 +79,7 @@ def host(options, *, check=False):
     if options.get("formulation") == planner.FORMULATION:
         from .planner_fit import host as planner_host
         result = planner_host(options, check=check)
-        result.previous_identity = previous_planner_product(result.identity)
+        result.previous_identities = previous_planner_products(result.identity)
         return result
     options = dict(options)
     if options.pop("formulation", joint2.PROFILE) != joint2.PROFILE:
