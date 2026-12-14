@@ -4,6 +4,10 @@ Generate a song from a description and optional lyrics. Train a small adapter fr
 
 [Install and run locally](INSTALL.md) · [How the trainer works](docs/DESIGN.md) · [Base checkpoint](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash)
 
+[Private Modal measurements](docs/MODAL.md) cover eight updates, export,
+reload and two matched four-second audio pairs. A 6 GiB A10 worker cost less
+than the smaller 3 GiB request on this panel.
+
 ## Try it in Studio
 
 1. Select **ACE Music V1 Flash**. Start with a short description such as “warm jazz trio, upright bass, acoustic piano, live room”. Add lyrics if desired.
