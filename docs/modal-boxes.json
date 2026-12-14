@@ -94,7 +94,9 @@
           }
         },
         "calibrated_alpha": 4.0,
-        "date_utc": "2026-12-14"
+        "date_utc": "2026-12-14",
+        "backprop_timer": "optimizer",
+        "worker_hour_usd": 1.0613
       }
     }
   }
