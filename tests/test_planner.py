@@ -7,7 +7,8 @@ import pytest
 import torch
 from particle_sliders import calibration, joint2
 from particle_sliders_vibe import digest, write_json
-from particle_sliders_vibe.music_workflow import pin
+from particle_sliders_vibe.music_judge import MUSIC_ONLY_RUBRIC
+from particle_sliders_vibe.music_workflow import intact, music_calibration, pin, select_music_strength
 from safetensors.torch import load_file, save_file
 
 from ace_sliders import assets, planner, planner_fit, planner_sample, planner_targets, planner_training, vibe
@@ -22,15 +23,18 @@ def test_explicit_planner_host_identifies_the_surface_and_renderer(tmp_path):
     assert "formulation" not in host.sample_options
     assert host.identity["response"]["surface"] == "ace-flash-loop2-normalized-lm-output-v1"
     assert host.identity["native_export"] == "calibrated-audio-v1"
-    prior = host.previous_identity
-    assert prior["sources_sha256"]["planner.py"] == "f7c2906a85fc159f1f59d8d57a65e4743d7d02c58c6ad05e996cb6088bdbe8e4"
-    assert {key for key in prior if prior[key] != host.identity[key]} == {"sources_sha256"}
+    assert [p["sources_sha256"]["planner.py"] for p in host.previous_identities] == [
+        "9db20cb821b040c23b586363c1b024a06dd876064cfcea2376644452ef270017",
+        "f7c2906a85fc159f1f59d8d57a65e4743d7d02c58c6ad05e996cb6088bdbe8e4",
+    ]
     files = host.identity["sources_sha256"]
-    assert {name for name in files if prior["sources_sha256"][name] != files[name]} == {"planner.py"}
+    for prior in host.previous_identities:
+        assert {key for key in prior if prior[key] != host.identity[key]} == {"sources_sha256"}
+        assert {name for name in files if prior["sources_sha256"][name] != files[name]} == {"planner.py"}
     for key in ("revision", "response", "recipe", "sampler", "native_export"):
-        assert vibe.previous_planner_product({**host.identity, key: "changed"}) is None
-    for changed in ("planner.py", "planner_sample.py", "planner_fit.py"):
-        assert vibe.previous_planner_product(dict(host.identity, sources_sha256={**files, changed:"0" * 64})) is None
+        assert vibe.previous_planner_products({**host.identity, key: "changed"}) == ()
+    for changed in files:
+        assert vibe.previous_planner_products(dict(host.identity, sources_sha256={**files, changed:"0" * 64})) == ()
     assert vibe.host(options).identity["formulation"] == joint2.PROFILE
     assert vibe.host(options).sample_module == "ace_sliders.sample"
     with pytest.raises(ValueError):
@@ -213,6 +217,44 @@ def test_scored_final_listening_can_warn_without_changing_alpha(tmp_path, status
         invalid = calibration.stamp(raw, tmp_path / f"invalid-{i}.safetensors", metadata)
         with pytest.raises(ValueError):
             planner.load(invalid, "cpu")
+
+
+@pytest.mark.parametrize("status,defects", [("passed", 0), ("mixed", 1), ("failed", 2)])
+def test_music_only_checks_raw_measurements_and_uses_only_audio_for_flags(tmp_path, status, defects):
+    raw = tmp_path / "raw.safetensors"
+    planner.write_raw(raw, planner.PlannerSlider([1.0, 1.0], "cpu"), 1600, "a" * 64)
+    baseline = dict(effect=0.25, broken=0.25, words_changed=1)
+    pairs = [dict(off=baseline, on=dict(baseline, effect=0.5, broken=.26 if i < defects else .25))
+             for i in range(2)]
+    checkpoint = dict(step=1600, **pin(tmp_path, raw))
+    trials = [
+        dict(raw=checkpoint, strength=strength, mean_gain=gain,
+             intact=intact(dict(baseline, effect=.25 + gain, broken=damage), MUSIC_ONLY_RUBRIC))
+        for strength, gain, damage in [(.25, 0, .25), (.5, .25, .25), (.75, .5, .26), (1., .5, .3)]
+    ]
+    best = select_music_strength(checkpoint, trials)
+    confirmation = dict(
+        mean_gain=.25, intact=all(intact(p["on"], MUSIC_ONLY_RUBRIC) for p in pairs),
+        pairs=[dict(off_reading=dict(scores=p["off"]), on_reading=dict(scores=p["on"])) for p in pairs],
+    )
+    fields = music_calibration(best, confirmation, trials, audio_rubric=MUSIC_ONLY_RUBRIC)
+    path = calibration.stamp(raw, tmp_path / "scored.safetensors", fields)
+    _, alpha, record = planner.load(path, "cpu")
+    assert alpha == .5 and record["alpha_detail"]["listening_review"] == pairs
+    assert record["alpha_detail"]["audio_rubric"] == "ordered-audio-json-v2"
+    assert record["alpha_detail"]["confirmation"] == status
+    assert record["alpha_detail"]["sweep"] == [[.25, 0], [.5, .25], [.75, None], [1., None]]
+    for changes in [
+        dict(confirmation="failed" if status == "passed" else "passed"),
+        dict(confirmation_gain=.5), dict(audio_rubric="unknown"), dict(listening_review=None),
+        dict(listening_review=[dict(pairs[0], off=dict(baseline, broken=.26)), pairs[1]]),
+        dict(listening_review=[dict(pairs[0], off=dict(baseline, effect=.36)), pairs[1]]),
+        dict(listening_review=[dict(pairs[0], off=dict(baseline, words_changed=1.01)), pairs[1]]),
+    ]:
+        assert not planner._confirmed(dict(fields["alpha_detail"], **changes))
+    without_rubric = dict(fields["alpha_detail"])
+    del without_rubric["audio_rubric"]
+    assert not planner._confirmed(without_rubric)
 
 
 def test_only_qualified_planner_weights_replay_and_ties_are_valid(tmp_path):

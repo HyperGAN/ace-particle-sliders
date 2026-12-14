@@ -29,8 +29,9 @@ For playback the normalized final language model state receives the learned
 plan residual at twice the calibrated dose during text planning only.
 The unmodified music head generates codes for this plan. At zero strength
 the hook is absent. The supplied lyrics go to ACE unchanged, but the sung
-words can differ. Listening checks for changed words and damaged audio
-remain mandatory. Use a planner adapter on its own with the matching native
+words can differ. In fresh private Studio runs, the judge logs these
+differences separately. Only audio defects count against audio integrity.
+Use a planner adapter on its own with the matching native
 sampler. Planner weights cannot be merged into DiT projections.
 
 ## Diffusion transformer projections
@@ -50,7 +51,7 @@ The other 18 blocks use gated linear attention with a fused QKV projection. They
 
 The writer creates original songs with a neutral caption and three treatments
 per song. The native renderer records each plan with its audio. The listening
-judge checks effect, lyrics, audio integrity and preservation of context.
+judge checks effect, audio integrity and preservation of musical context.
 For each winning pair the DiT trainer uses both original music-code trajectories.
 At each solver tap it changes only the planned DiT caption while holding
 the music codes, noise, timing and lyric conditioning fixed.
@@ -59,8 +60,11 @@ The trainer tests four playback strengths on the final checkpoint. It selects
 the largest measured gain among intact samples, choosing the lower strength
 on a tie, and reserves that choice before testing on unseen lyrics and seeds.
 Private planner training can deliver a scored final listening panel with
-warnings. A mixed or failed listening result requires the individual scores
-to reproduce the reported status and gain. The original development sweep
+warnings. Every `ordered-audio-json-v2` panel includes the individual scores
+for both recordings of each song. The loader verifies the status and gain.
+It checks the range of the lyric scores but ignores them for eligibility and
+warnings. Files without the new rubric retain their original verification
+rules. The original development sweep
 still determines playback strength. The report preserves ties and declines.
 A native replay
 at public strength 1 must reproduce the confirmed MP3 before the stamped
