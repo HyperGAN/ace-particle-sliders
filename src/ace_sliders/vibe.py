@@ -48,7 +48,7 @@ def export(run, path):
 
 
 def previous_planner_products(current):
-    """Recognize the two exact earlier playback loaders, with all seven other files unchanged."""
+    """Recognize the three exact earlier playback loaders, with all seven other files unchanged."""
     from . import planner
 
     files = current.get("sources_sha256", {})
@@ -56,12 +56,14 @@ def previous_planner_products(current):
             or current.get("revision") != assets.REVISION or current.get("response") != planner.IDENTITY
             or current.get("recipe") != planner.RECIPE or current.get("native_export") != "calibrated-audio-v1"
             or current.get("sampler") != "ace_sliders.planner_sample"
-            or digest(files) != "67bd561adfcfa20b023466000df437def07ae55707375758ba528bbaf478aeb9"
-            or files["planner.py"] != "f9e28105efb054b5310f2f4ab18c4f1f05d737d27988ffe3505c129da32591f1"
+            or digest(files) != "0151bb62520618e2e8680daf8fb6c13617a2464ed73bddc2efefc6e8df9540f3"
+            or files["planner.py"] != "d0be336cea37e17b5313e58382011a7ec0dfe7e8d74721da1ea07175f7599ae7"
             or any(file_digest(Path(__file__).with_name(name)) != sha for name, sha in files.items())):
         return ()
     products = []
     for loader, manifest in (
+        ("9d6d7e3e63ad6a3959a2d50d3e7997e1ec8ff5a144d69d7bd719c46687302ca1",
+         "6d243a75c9f5f0b3005a010e9b6fa967b7d94a155a8578bdf67199895272958b"),
         ("9db20cb821b040c23b586363c1b024a06dd876064cfcea2376644452ef270017",
          "c11524d97f011de3bb60482d25a4d8b787c104bbd18b0a5f64ac27dd28f4c8fc"),
         ("f7c2906a85fc159f1f59d8d57a65e4743d7d02c58c6ad05e996cb6088bdbe8e4",
