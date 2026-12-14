@@ -59,9 +59,10 @@ particle-music-vibe replay --model ace-music-v1-flash --model-dir "$MODEL_DIR" -
 ```
 
 `ace-train --vibe` accepts the same options. Repeat the training command unchanged
-to reuse renders, decisions and checkpoints. A confirmed run writes
-`runs/piano/slider.safetensors`, ready for strength 1, plus listening examples in
-`leaderboard.md`. Keep the run directory private. See the
+to reuse renders, decisions and checkpoints. A completed run writes
+`runs/piano/slider.safetensors`, ready for strength 1. Open `leaderboard.md`
+to see the strength comparison and hear the unscored previews. Keep the run
+directory private. See the
 [shared music workflow](https://github.com/HyperGAN/particle-sliders/blob/develop/packages/particle-sliders-vibe/README.md#train-and-replay-a-music-vibe)
 for budgets and recovery.
 

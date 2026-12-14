@@ -6,6 +6,7 @@ import re
 
 from particle_slider_merging.union import open_rack, write_union
 from particle_sliders import calibration as dose, joint2, joint2_audio as audio
+from particle_sliders_vibe.music_workflow import PREVIEW_METHOD, preview_alpha
 from safetensors import safe_open
 import torch
 
@@ -28,7 +29,9 @@ def _record(header):
         raise ValueError("Expected an ACE Music V1 Flash joint2 RAW adapter")
     calibration = dose.validate(record)
     detail = calibration["alpha_detail"]
-    if detail.get("method") == "music-development-search":
+    if detail["method"] == PREVIEW_METHOD:
+        preview_alpha(calibration)
+    elif detail.get("method") == "music-development-search":
         # Both panels must be intact. Their scores measure a signed difference.
         gains = (detail.get("gain"), detail.get("confirmation_gain"))
         if (detail.get("intact") is not True or detail["confirmation"] != "passed"
