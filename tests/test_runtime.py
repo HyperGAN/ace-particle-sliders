@@ -151,6 +151,50 @@ def test_train_resume_and_render(small, tmp_path):
         assert torch.equal(expected, small(probe))
 
 
+def test_replay_0180_renderer_and_union_without_cross_release_merge(small, tmp_path):
+    from particle_sliders import joint2
+    from safetensors.torch import load_file, save_file
+
+    result = train.fit(dict(operation=operation(), output_dir=str(tmp_path)), tmp_path, torch.device("cpu"))
+    current = tmp_path / result["adapter"]
+    with safe_open(current, framework="pt") as source:
+        header = source.metadata()
+    record = json.loads(header["audio_slider"])
+    assert record["pg_version"] == "0.18.1"
+    old = tmp_path / "previous.safetensors"
+    record.update(pg_version="0.18.0", formulation=joint2.geometry(pg_version="0.18.0"))
+    with pytest.raises(ValueError, match="joint2 RAW adapter"):
+        merge._record(dict(header, audio_slider=json.dumps(record)))
+    record["pg_sources_sha256"] = merge.RAW_SOURCES["0.18.0"]
+    previous = dict(header, audio_slider=json.dumps(record))
+    save_file(load_file(current), old, metadata=previous)
+    with pytest.raises(ValueError, match="current ParticleGAN"):
+        merge.validate_receipt(previous, {}, assets.digest(old))
+    duplicate = tmp_path / "duplicate.safetensors"
+    duplicate.write_bytes(old.read_bytes())
+    union = tmp_path / "previous-union.safetensors"
+    merge_task(MODEL, [(old, 1.5), (duplicate, -0.5)], union)
+    probe = torch.rand(1, 4, 16)
+    original = small(probe)
+    with merge.rack(small, current, 1):
+        expected = small(probe)
+        assert not torch.equal(expected, original)
+    for path in (old, union):
+        with merge.rack(small, path, 1):
+            torch.testing.assert_close(expected, small(probe))
+        assert torch.equal(original, small(probe))
+        with pytest.raises(ValueError, match="different ParticleGAN releases"):
+            merge_task(MODEL, [(path, 1), (current, 1)], tmp_path / "mixed.safetensors")
+    with pytest.raises(ValueError, match="different ParticleGAN releases"):
+        with merge.renderer_rack(small, [(current, 1), (old, 1)]):
+            pytest.fail("mixed releases reached renderer")
+    assert torch.equal(original, small(probe))
+    for invalid in (dict(pg_version="0.17.0"), dict(pg_version=None),
+                    dict(formulation=dict(record["formulation"], rank=8))):
+        with pytest.raises(ValueError, match="joint2 RAW adapter"):
+            merge._record(dict(header, audio_slider=json.dumps(dict(record, **invalid))))
+
+
 @pytest.mark.parametrize("change", [dict(rank=4), dict(lr=.01), dict(batch_size=3),
                                     dict(adapter_type="lora"), dict(precision="fp16")])
 def test_reject_incompatible_recipe(change):
@@ -277,6 +321,6 @@ def test_music_vibe_rejects_invalid_or_unconfirmed_dose(field, value):
         fields["alpha_detail"]["sweep"][0][1] = value
     record = dict(format=joint2_audio.FORMAT, model=MODEL, base=native.IDENTITY, targets=list(native.TARGETS),
                   pg_version=joint2.PG_VERSION, formulation=joint2.geometry(), completed_steps=2,
-                  pg_sources_sha256="0" * 64, init_receipt_sha256="0" * 64, **fields)
+                  pg_sources_sha256=merge.PG_SOURCES_SHA256, init_receipt_sha256="0" * 64, **fields)
     with pytest.raises(ValueError):
         merge._record({"audio_slider": json.dumps(record)})

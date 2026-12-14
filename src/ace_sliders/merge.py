@@ -6,6 +6,7 @@ import re
 
 from particle_slider_merging.union import open_rack, write_union
 from particle_sliders import calibration as dose, joint2, joint2_audio as audio
+from particle_sliders.engine import PG_SOURCES_SHA256
 from particle_sliders_vibe.music_workflow import PREVIEW_METHOD, preview_alpha
 from safetensors import safe_open
 import torch
@@ -15,6 +16,12 @@ from .native import IDENTITY, TARGETS, projections
 
 METHOD = "held-out-dit-response-v1"
 PLANNER_UNION = "exact_ace_planner_union"
+# These releases use the same adapter geometry. Each RAW still belongs to
+# the engine release that produced it, even inside a stored exact union.
+RAW_SOURCES = {
+    "0.18.0": "2ff2bf68b151afe1c44821eee467d5e0050d9f89bb109563bae6ffa9aefb8ea4",
+    joint2.PG_VERSION: PG_SOURCES_SHA256,
+}
 
 
 def is_planner(path):
@@ -28,10 +35,11 @@ def _record(header):
     if (not isinstance(record, dict) or record.get("format") != audio.FORMAT
             or record.get("model") != MODEL or record.get("base") != IDENTITY
             or record.get("targets") != list(TARGETS)
-            or record.get("pg_version") != joint2.PG_VERSION
-            or record.get("formulation") != joint2.geometry()
+            or not isinstance(record.get("pg_version"), str)
+            or record["pg_version"] not in RAW_SOURCES
+            or record.get("pg_sources_sha256") != RAW_SOURCES[record["pg_version"]]
+            or record.get("formulation") != joint2.geometry(pg_version=record["pg_version"])
             or type(record.get("completed_steps")) is not int or record["completed_steps"] <= 0
-            or not re.fullmatch("[0-9a-f]{64}", str(record.get("pg_sources_sha256")))
             or not re.fullmatch("[0-9a-f]{64}", str(record.get("init_receipt_sha256")))):
         raise ValueError("Expected an ACE Music V1 Flash joint2 RAW adapter")
     calibration = dose.validate(record)
@@ -56,6 +64,8 @@ def _record(header):
 def validate_receipt(header, manifest, sha256):
     """Studio ties the exact trained file to the separately published fit record."""
     record, calibration = _record(header)
+    if record["pg_version"] != joint2.PG_VERSION:
+        raise ValueError("Fresh ACE training requires the current ParticleGAN release")
     expected = dict(
         model=MODEL, base=IDENTITY, steps=record["completed_steps"], weights="raw",
         formulation=joint2.PROFILE, shared_formulation=record["formulation"],
@@ -85,21 +95,29 @@ def identity(path, model):
             if (tuple(part.get_shape()) != value.shape or part.get_dtype() != "F32"
                     or not file.get_tensor(key).isfinite().all()):
                 raise ValueError(f"Invalid ACE adapter tensor {key}")
-    return {k: record[k] for k in ("format", "model", "base", "targets", "formulation")}
+    return {k: record[k] for k in ("format", "model", "base", "targets", "formulation", "pg_version")}
+
+
+def _renderer_version(previous, record):
+    version = record["pg_version"]
+    if previous is not None and previous != version:
+        raise ValueError("Cannot combine ACE renderer adapters from different ParticleGAN releases")
+    return version
 
 
 def merge(request):
     if request.get("model") != MODEL or request.get("options"):
         raise ValueError("ACE exact merge requires its canonical model and no fitting options")
     has_planner = False
+    renderer_version = None
 
     def validate(path, model):
-        nonlocal has_planner
+        nonlocal has_planner, renderer_version
         if is_planner(path):
             planner.load(path, "cpu")
             has_planner = True
         else:
-            identity(path, model)
+            renderer_version = _renderer_version(renderer_version, identity(path, model))
         # The two stages have different tensor layouts but belong to the same
         # locked checkpoint. Never compare or average their parameters.
         return {"model": model, "revision": assets.REVISION}
@@ -127,9 +145,11 @@ def renderer_rack(model, leaves):
         return
     targets = projections(model)
     weighted = []
+    renderer_version = None
     for path, weight in leaves:
         with safe_open(str(path), framework="pt", device="cpu") as file:
-            _, calibration = _record(file.metadata() or {})
+            record, calibration = _record(file.metadata() or {})
+        renderer_version = _renderer_version(renderer_version, record)
         weighted.append((path, dose.effective_dose(weight, calibration["alpha"])))
     # AudioSlider records the previous forward and unwinds in reverse order.
     # Each source contributes its own delta computed on the same input.
