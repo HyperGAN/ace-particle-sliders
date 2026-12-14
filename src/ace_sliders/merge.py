@@ -10,10 +10,17 @@ from particle_sliders_vibe.music_workflow import PREVIEW_METHOD, preview_alpha
 from safetensors import safe_open
 import torch
 
-from . import MODEL
+from . import MODEL, assets, planner
 from .native import IDENTITY, TARGETS, projections
 
 METHOD = "held-out-dit-response-v1"
+PLANNER_UNION = "exact_ace_planner_union"
+
+
+def is_planner(path):
+    """Inspect an expanded leaf. Its native loader still validates the full file."""
+    key, record = dose.read_record(path)
+    return key == "audio_slider" and record.get("format") == planner.FORMAT
 
 
 def _record(header):
@@ -84,7 +91,23 @@ def identity(path, model):
 def merge(request):
     if request.get("model") != MODEL or request.get("options"):
         raise ValueError("ACE exact merge requires its canonical model and no fitting options")
-    return write_union(request, validate=identity)
+    has_planner = False
+
+    def validate(path, model):
+        nonlocal has_planner
+        if is_planner(path):
+            planner.load(path, "cpu")
+            has_planner = True
+        else:
+            identity(path, model)
+        # The two stages have different tensor layouts but belong to the same
+        # locked checkpoint. Never compare or average their parameters.
+        return {"model": model, "revision": assets.REVISION}
+
+    result = write_union(request, validate=validate)
+    if has_planner:
+        result["method"] = PLANNER_UNION
+    return result
 
 
 @contextmanager
@@ -92,17 +115,26 @@ def rack(model, adapter, strength):
     if not adapter or not strength:
         yield
         return
-    targets = projections(model)
     with open_rack([(adapter, strength)], model=MODEL) as leaves:
-        weighted = []
-        for path, weight in leaves:
-            with safe_open(str(path), framework="pt", device="cpu") as file:
-                _, calibration = _record(file.metadata() or {})
-            weighted.append((path, dose.effective_dose(weight, calibration["alpha"])))
-        # AudioSlider records the previous forward and unwinds in reverse order.
-        # Each source contributes its own delta computed on the same input.
-        def load(path):
-            return audio.load_slider(path, targets, MODEL, IDENTITY)
-
-        with audio.studio_rack(weighted, load) as scaled, scaled(1.0):
+        with renderer_rack(model, leaves):
             yield
+
+
+@contextmanager
+def renderer_rack(model, leaves):
+    if not leaves:
+        yield
+        return
+    targets = projections(model)
+    weighted = []
+    for path, weight in leaves:
+        with safe_open(str(path), framework="pt", device="cpu") as file:
+            _, calibration = _record(file.metadata() or {})
+        weighted.append((path, dose.effective_dose(weight, calibration["alpha"])))
+    # AudioSlider records the previous forward and unwinds in reverse order.
+    # Each source contributes its own delta computed on the same input.
+    def load(path):
+        return audio.load_slider(path, targets, MODEL, IDENTITY)
+
+    with audio.studio_rack(weighted, load) as scaled, scaled(1.0):
+        yield

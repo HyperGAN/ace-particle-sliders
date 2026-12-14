@@ -124,4 +124,11 @@ sources = [
 print(merge("ace-music-v1-flash", sources, Path("mix.safetensors").resolve()))
 ```
 
+For a mix that contains private planner sliders, the receipt reports
+`exact_ace_planner_union`. Use `python -m ace_sliders.merge_sample` on a
+BF16 CUDA host with the same JSON input as above. Set `adapter` to
+`mix.safetensors` and `strength` to 1 to hear the saved mix. This reader
+also accepts planner and renderer sliders together. Keep the file and its
+audio private. A renderer-only mix continues to use `ace-sample`.
+
 The [design notes](docs/DESIGN.md) explain calibration and the effect of negative weights. For hosted use or redistribution, review the community license, the [NOTICE](src/ace_sliders/NOTICE) and the [upstream attribution requirements](src/ace_sliders/LICENSE-ACE-MUSIC#3-distribution-and-attribution).

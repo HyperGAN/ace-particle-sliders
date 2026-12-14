@@ -31,8 +31,16 @@ The unmodified music head generates codes for this plan. At zero strength
 the hook is absent. The supplied lyrics go to ACE unchanged, but the sung
 words can differ. In fresh private Studio runs, the judge logs these
 differences separately. Only audio defects count against audio integrity.
-Use a planner adapter on its own with the matching native
-sampler. Planner weights cannot be merged into DiT projections.
+
+The private merge reader applies one planning hook. Each branch reads the
+same original hidden state, divided by its own training scale. It multiplies
+the predicted residual by that scale, the calibrated dose and the signed
+rack strength. The reader sums these edits in FP32 before casting once to
+the native precision. The hook comes off before rendering. In a mixed rack,
+the DiT then applies the renderer sliders to the resulting song. A saved
+union keeps the original reviewed files, and nesting multiplies the source
+strengths by the outer dial. These checks preserve the settings of a rack.
+They do not predict how well two effects will work together on a new song.
 
 ## Diffusion transformer projections
 
