@@ -66,6 +66,8 @@ def test_short_music_fit_and_generation(filename, memory, verification):
         measured["first_update_seconds"] + measured["app_setup_seconds"], abs=.0011
     )
     assert 0 < measured["app_usd"] < 1
+    assert measured["backprop_timer"] == "optimizer"
+    assert measured["worker_hour_usd"] == {3072: 1.0613, 6144: 1.0853}[memory]
     phases = measured["phases"]
     assert set(phases) == {"training", "setup", "control", "attached"}
     assert all(p["seconds"] > 0 and p["device_peak_mib"] > 0 for p in phases.values())

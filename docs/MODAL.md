@@ -52,3 +52,20 @@ latents. Its 205-second timeout interrupted decoding. It cost $0.04782.
 An earlier unsuccessful image build cost $0.00722. Including these two
 failures, all four apps cost $0.12782 before credits. The L4 is excluded
 from the completed boxes. Private measurements leave Studio routing unchanged.
+
+## Worker cost through saved slider replay
+
+The 14 December 2026 measurements use the actual app charge for the complete job.
+The fit and replay estimates use the recorded GPU, CPU and RAM cost per hour,
+multiplied by the interval in seconds and divided by 3,600. Both estimates
+are already included in the app charge.
+
+| Profile | GPU, host GiB | App setup + time to first update | Fit USD | Replay USD | App USD |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `ace-music-v1-flash` | A10, 3 | 65.300 s | 0.00225 | 0.01739 | 0.03945 |
+| `ace-music-v1-flash` | A10, 6 | 113.746 s | 0.00221 | 0.01034 | 0.03333 |
+
+Fit covers the timed optimizer updates.
+Replay includes matched controls and generation with the saved particle adapter.
+The startup column includes this app’s setup. Any separate weight preparation
+job has its own duration and cost.
