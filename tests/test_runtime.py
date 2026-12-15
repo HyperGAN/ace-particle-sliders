@@ -127,6 +127,14 @@ def test_train_resume_and_render(small, tmp_path):
     with pytest.raises(ValueError, match="receipt differ"):
         merge.validate_receipt(header, receipt, "a" * 64)
     assert receipt["steps"] == 2 and receipt["calibration"]["alpha"] > 0
+    # The patch retained Unified v20 geometry. A receipt must still name the actual release.
+    previous = dict(json.loads(header["audio_slider"]), pg_version="0.18.0")
+    previous_header = dict(header, audio_slider=json.dumps(previous))
+    merge.validate_receipt(previous_header, dict(receipt, pg_version="0.18.0"), receipt["adapter_sha256"])
+    with pytest.raises(ValueError, match="receipt differ"):
+        merge.validate_receipt(previous_header, receipt, receipt["adapter_sha256"])
+    with pytest.raises(ValueError, match="joint2 RAW"):
+        merge._record(dict(header, audio_slider=json.dumps(dict(previous, pg_version="0.17.0"))))
     assert merge.identity(path, MODEL)["base"] == native.IDENTITY
     with pytest.raises(ValueError):
         merge.identity(path, "another-model")
