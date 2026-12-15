@@ -20,8 +20,8 @@ def probe(request):
                  "particle_slider_merging.union", "ace_sliders.sample", "ace_sliders.train"):
         if find_spec(name) is None:
             raise ImportError(f"Missing {name}")
-    for package, expected in (("transformers", "5.20.0"), ("particlegan", "0.18.0"),
-                              ("particle-sliders-core", "0.18.0"), ("torch", "2.13.0")):
+    for package, expected in (("transformers", "5.20.0"), ("particlegan", "0.18.1"),
+                              ("particle-sliders-core", "0.18.1"), ("torch", "2.13.0")):
         if version(package).split("+")[0] != expected:
             raise RuntimeError(f"Expected {package} {expected}")
     if "MP3" not in soundfile.available_formats():
