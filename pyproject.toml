@@ -13,6 +13,9 @@ dependencies = [
   # the rest of that extra is listed here. Same pins as qwen4-particle-slider.
   "particle-sliders-vibe @ git+https://github.com/HyperGAN/particle-sliders.git@47a1aa4e13d781f34193daa7e833f49bc0087003#subdirectory=packages/particle-sliders-vibe",
   "torch==2.13.0", "pillow>=13,<14", "safetensors==0.8.0", "accelerate==1.16.0",
+  # Core 9700a8ef (0.18 line) has no particle_sliders.sampling yet; the shared
+  # sampler (HyperGAN/particle-sliders#702, 105b6804) is on the 0.17 line.
+  # Re-pin once #702 reaches the 0.18 line. ace_sliders.sampler needs it.
   "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@9700a8efb031fb0f52380578ab9a4ec8e9c1393a#subdirectory=packages/particle-sliders-core",
   "acemusic @ git+https://github.com/ACE-Music/ACE-Music-V1-Flash.git@54cc0996633b726a1d01c7cec9e05816ef9b758e",
   "transformers==5.20.0",
@@ -28,6 +31,9 @@ ace-train = "ace_sliders.train:main"
 
 [project.entry-points."particle_sliders.merge_backends"]
 ace-music-v1-flash = "ace_sliders.merge:merge"
+
+[project.entry-points."particle_sliders.samplers"]
+ace-music-v1-flash = "ace_sliders.sampler:AceSampler"
 
 [tool.setuptools.package-data]
 ace_sliders = ["*.json", "NOTICE", "LICENSE-ACE-MUSIC", "LICENSE-APACHE-2.0.txt"]
