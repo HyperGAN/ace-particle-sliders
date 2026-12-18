@@ -120,7 +120,7 @@ def native(monkeypatch, tmp_path):
     runtime_calls = []
 
     def runtime(request, *, probe=False):
-        runtime_calls.append(request)
+        runtime_calls.append(dict(request, probe=probe))
         return tmp_path / "ckpt", "cuda:0"
 
     monkeypatch.setattr(assets, "runtime", runtime)
@@ -261,8 +261,11 @@ def test_checkpoint_is_verified_once_from_the_environment(runner, native, monkey
     monkeypatch.setenv("ACE_MUSIC_DEVICE", "cuda:1")
     runner.sample(request())
     runner.sample(request(seed=8))
-    assert native.runtime_calls == [{"model": ace.MODEL, "options": {
+    assert native.runtime_calls == [{"model": ace.MODEL, "probe": False, "options": {
         "model_dir": str(tmp_path / "ckpt"), "device": "cuda:1"}}]
+    light = ace.AceSampler(model_dir=tmp_path / "m", device="cpu", full_verify=False)
+    light.runtime()
+    assert native.runtime_calls[-1]["probe"] is True
     monkeypatch.delenv("ACE_MUSIC_MODEL_DIR")
     with pytest.raises(RequestError, match="ACE_MUSIC_MODEL_DIR"):
         ace.AceSampler().runtime()

@@ -221,9 +221,12 @@ class AceSampler(Sampler):
         ),
     )
 
-    def __init__(self, model_dir=None, device=None):
+    def __init__(self, model_dir=None, device=None, *, full_verify=True):
         self.model_dir = model_dir
         self.device = device
+        # False keeps assets.runtime's light probe (sizes and small files) for
+        # a host whose checkpoint was fully hashed when it was installed.
+        self.full_verify = full_verify
         self._runtime = None
 
     def runtime(self):
@@ -234,7 +237,8 @@ class AceSampler(Sampler):
                 raise RequestError("set ACE_MUSIC_MODEL_DIR to the ACE Music V1 Flash checkpoint")
             device = self.device or os.environ.get("ACE_MUSIC_DEVICE", "cuda:0")
             self._runtime = assets.runtime(
-                {"model": MODEL, "options": {"model_dir": str(Path(model_dir).expanduser()), "device": device}})
+                {"model": MODEL, "options": {"model_dir": str(Path(model_dir).expanduser()), "device": device}},
+                probe=not self.full_verify)
         return self._runtime
 
     def scene(self, request):
