@@ -25,6 +25,10 @@ ace-vibe-train --model-dir "$MODEL_DIR" --vibe "acoustic piano with brushed drum
 
 The trainer observes the diffusion transformer's hidden states. A better numerical match does not guarantee that a listener will prefer a result. Check the music before sharing it. This repository contains no checkpoint weights, pretrained sliders or bundled audio.
 
+## Shared sampler
+
+`ace_sliders.sampler.AceSampler` registers `ace-music-v1-flash` with the shared particle-slider sampler (`particle_sliders.samplers` entry point). The shared runner, hub, HTTP service and agent catalog can then sample and merge ACE sliders. One rack may mix planner and renderer sliders. Each slider plays at strength × its searched alpha, and only calibrated sliders play. Set the checkpoint with `ACE_MUSIC_MODEL_DIR` and the device with `ACE_MUSIC_DEVICE`. In ComfyUI, use the shared `Particle Slider Sample` node. The sampler needs a core release that includes `particle_sliders.sampling`. The core pin in `pyproject.toml` does not include it yet.
+
 ## Terms
 
 The integration code uses the [repository license](LICENSE). The model and its derivatives have separate [ACE Music community terms and acceptable use policy](src/ace_sliders/LICENSE-ACE-MUSIC). Read those terms before use, hosting or distribution. Keep the [notice](src/ace_sliders/NOTICE), attribution and licenses with any distributed derivatives. The checkpoint also includes [Apache 2.0 terms](src/ace_sliders/LICENSE-APACHE-2.0.txt) for its Qwen base.
