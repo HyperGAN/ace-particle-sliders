@@ -23,13 +23,14 @@ def test_transformers_planner_retains_the_prefix_during_decode():
         layer_types=["full_attention", "full_attention"],
     )
     model = Qwen3_5ForCausalLM(config).eval()
+    model.register_forward_pre_hook(native._transformers_cache, with_kwargs=True)
     full = torch.tensor([[1, 2, 3, 4, 5]])
     expected = model(input_ids=full, use_cache=False, logits_to_keep=1).logits
     cache = DynamicCache(config=config)
     model(input_ids=full[:, :-1], cache=cache, use_cache=True, logits_to_keep=1)
     assert cache.get_seq_length() == 4
     decoded = model(input_ids=full[:, -1:], cache=cache, use_cache=True, logits_to_keep=1)
-    assert decoded.cache is cache and cache.get_seq_length() == 5
+    assert decoded.past_key_values is cache and cache.get_seq_length() == 5
     torch.testing.assert_close(decoded.logits, expected)
 
 
