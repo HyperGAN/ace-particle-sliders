@@ -28,7 +28,7 @@ def _record(header):
     if (not isinstance(record, dict) or record.get("format") != audio.FORMAT
             or record.get("model") != MODEL or record.get("base") != IDENTITY
             or record.get("targets") != list(TARGETS)
-            or record.get("pg_version") not in ("0.18.0", joint2.PG_VERSION)
+            or record.get("pg_version") not in ("0.18.0", "0.18.1", "0.19.0", "0.19.1", joint2.PG_VERSION)
             or record.get("formulation") != joint2.geometry(pg_version=record["pg_version"])
             or type(record.get("completed_steps")) is not int or record["completed_steps"] <= 0
             or not re.fullmatch("[0-9a-f]{64}", str(record.get("pg_sources_sha256")))
