@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import pytest
 import torch
 from particle_sliders import calibration, joint2
-from particle_sliders_vibe import digest, write_json
+from particle_sliders.export_v2 import EXPORT_V2, verify_receipt
+from particle_sliders_vibe import digest, file_digest, read_json, write_json
 from particle_sliders_vibe.music_judge import MUSIC_ONLY_RUBRIC
 from particle_sliders_vibe.music_workflow import intact, music_calibration, pin, select_music_strength
 from safetensors.torch import load_file, save_file
@@ -29,9 +30,12 @@ def test_explicit_planner_host_identifies_the_surface_and_renderer(tmp_path):
         "f7c2906a85fc159f1f59d8d57a65e4743d7d02c58c6ad05e996cb6088bdbe8e4",
     ]
     files = host.identity["sources_sha256"]
+    previous = host.previous_fit_identity["sources_sha256"]
+    assert digest(previous) == "0151bb62520618e2e8680daf8fb6c13617a2464ed73bddc2efefc6e8df9540f3"
+    assert {name for name in files if previous[name] != files[name]} == {"planner_fit.py"}
     for prior in host.previous_identities:
         assert {key for key in prior if prior[key] != host.identity[key]} == {"sources_sha256"}
-        assert {name for name in files if prior["sources_sha256"][name] != files[name]} == {"planner.py"}
+        assert {name for name in files if prior["sources_sha256"][name] != previous[name]} == {"planner.py"}
     for key in ("revision", "response", "recipe", "sampler", "native_export"):
         assert vibe.previous_planner_products({**host.identity, key: "changed"}) == ()
     for changed in files:
@@ -186,6 +190,38 @@ def test_interrupted_and_uninterrupted_training_agree_and_bind_inputs(tmp_path, 
     right = load_file(b / fresh[-1]["path"])
     assert all(torch.equal(value, right[key]) for key, value in left.items())
     assert left["branches.plan.up.weight"].abs().sum() > 0
+    assert read_json(a / "fit/config.json")["export_policy"] == EXPORT_V2
+    for snapshot in result:
+        raw = a / snapshot["path"]
+        full = raw.with_name("training.pt")
+        weights = torch.load(full, weights_only=True, map_location="cpu")["network"]
+        delivered = load_file(raw)
+        changed = {key for key in weights if not torch.equal(delivered[key], weights[key])}
+        receipt = read_json(raw.with_name("receipt.json"))
+        if snapshot["step"] < 4:
+            assert not changed and "export_v2" not in receipt
+        else:
+            proof = verify_receipt(raw)
+            assert proof == receipt["export_v2"]
+            assert proof["training_sha256"] == file_digest(full)
+            assert proof["report"]["num_sites"] == proof["report"]["num_groups"] == 1
+            assert changed == {"branches.plan.up.weight"}
+    # Reopening an old fit without a policy must still write its original unadjusted RAW.
+    legacy = tmp_path / "legacy"
+    prepare_fit(legacy, width)
+    old_config = read_json(a / "fit/config.json")
+    del old_config["export_policy"]
+    write_json(legacy / "fit/config.json", old_config)
+    old = planner_fit.train(legacy, {}, rows, 4, 7, lambda *_: None)
+    old_raw = legacy / old[-1]["path"]
+    assert "export_v2" not in read_json(old_raw.with_name("receipt.json"))
+    assert all(torch.equal(weights[k], v) for k, v in load_file(old_raw).items())
+    # The verified receipt is required even on a retry with no remaining updates.
+    sidecar = raw.with_suffix(".safetensors.export-v2.json")
+    write_json(sidecar, dict(proof, sha256="0" * 64))
+    with pytest.raises(ValueError, match="receipt"):
+        planner_fit.train(a, {}, rows, 4, 7, interrupt)
+    write_json(sidecar, proof)
     assert table.grad is None
     (a / "fit-targets.safetensors").write_bytes(b"changed")
     with pytest.raises(ValueError, match="receipt"):

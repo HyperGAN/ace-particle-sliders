@@ -55,6 +55,17 @@ The 24-layer DiT has six full-attention blocks at zero-based indices 3, 7, 11, 1
 
 The other 18 blocks use gated linear attention with a fused QKV projection. They continue to run unchanged. The attached slider owns 24 branches, a shared particle bank and a single shared mixing network. The language model, all base DiT weights, text encoders and decoder are frozen.
 
+## Final weight export
+
+Fresh fits save the unmodified training state before Export v2 tests a
+correction to the adapter's up projections on the frozen training pairs.
+All solver taps from a plan stay together. For the private planner only
+the playback head is eligible. The strength search then uses those final
+weights on separate songs. Keep the `.export-v2.json` file beside the
+delivered slider. It records the exact file digest and whether the fit
+accepted a correction or retained the original weights (`identity`).
+Use that slider and its recorded strength for distillation.
+
 ## Single-brief Vibe training
 
 The writer creates original songs with a neutral caption and three treatments

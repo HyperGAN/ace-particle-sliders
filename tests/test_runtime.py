@@ -7,7 +7,10 @@ import pytest
 import torch
 from torch import nn
 from safetensors import safe_open
+from safetensors.torch import load_file
 from particle_slider_merging.task import merge as merge_task
+from particle_sliders.export_v2 import EXPORT_V2, verify_receipt
+from particle_sliders.lifecycle import SessionConfig, read_packet
 
 from ace_sliders import MODEL, assets, merge, native, train
 from ace_sliders.response import Pair, audio_hidden
@@ -109,7 +112,16 @@ def test_progress_follows_updates_and_resumes_from_the_checkpoint(small, tmp_pat
     assert events[2:] == [("fitting", 2), ("calibrating", 2), ("exported", 2)]
 
 
-def test_train_resume_and_render(small, tmp_path):
+def test_train_resume_and_render(small, tmp_path, monkeypatch):
+    sweeps = []
+    tune = train.tune
+
+    def inspect(host, held_out):
+        assert len(held_out) == 1
+        sweeps.append({name: value.clone() for name, value in host.slider.state_dict().items()})
+        return tune(host, held_out)
+
+    monkeypatch.setattr(train, "tune", inspect)
     request = dict(operation=operation(), output_dir=str(tmp_path))
     probe = torch.rand(1, 4, 16)
     original = small(probe)
@@ -118,6 +130,17 @@ def test_train_resume_and_render(small, tmp_path):
     path = tmp_path / result["adapter"]
     receipt = json.loads((tmp_path / result["manifest"]).read_text())
     assert assets.digest(path) == receipt["adapter_sha256"]
+    proof = verify_receipt(path)
+    full = path.with_name("training.pt")
+    assert receipt["export_v2"] == proof and proof["training_sha256"] == assets.digest(full)
+    assert receipt["config"]["options"]["export_policy"] == proof["policy"] == EXPORT_V2
+    assert proof["report"]["num_examples"] == proof["report"]["num_groups"] == 2
+    weights = read_packet(full)["payload"]["game"]["network"]
+    delivered = load_file(path)
+    assert all(torch.equal(sweeps[0][key], value) for key, value in delivered.items())
+    assert {key for key in weights if not torch.equal(weights[key], delivered[key])} == {
+        "adapters.transformer-projection.up.weight",
+    }
     with safe_open(path, framework="pt") as f:
         header = f.metadata()
     assert "TimeDomain" in header["NOTICE"] and "https://acemusic.ai" in header["README.md"]
@@ -126,6 +149,8 @@ def test_train_resume_and_render(small, tmp_path):
         merge.validate_receipt(header, dict(receipt, steps=3), receipt["adapter_sha256"])
     with pytest.raises(ValueError, match="receipt differ"):
         merge.validate_receipt(header, receipt, "a" * 64)
+    with pytest.raises(ValueError, match="export receipt"):
+        merge.validate_receipt(header, dict(receipt, export_v2=dict(proof, sha256="0" * 64)), assets.digest(path))
     assert receipt["steps"] == 2 and receipt["calibration"]["alpha"] > 0
     # Previous ACE releases keep loading with their recorded geometry and receipt version.
     from particle_sliders import joint2
@@ -162,8 +187,47 @@ def test_train_resume_and_render(small, tmp_path):
     assert torch.equal(original, small(probe))
     assert all(not p.requires_grad and p.grad is None for p in small.parameters())
     train.fit(request, tmp_path, torch.device("cpu"))
+    assert len(sweeps) == 1 and verify_receipt(path) == proof
     with merge.rack(small, path, 1):
         assert torch.equal(expected, small(probe))
+    original_full = full.read_bytes()
+    full.write_bytes(original_full + b"changed")
+    with pytest.raises(ValueError, match="export receipt"):
+        train.fit(request, tmp_path, torch.device("cpu"))
+    full.unlink()
+    with pytest.raises(ValueError, match="FULL checkpoint"):
+        train.fit(request, tmp_path, torch.device("cpu"))
+    assert not full.exists() and len(sweeps) == 1
+    full.write_bytes(original_full)
+    path.with_suffix(".safetensors.export-v2.json").write_text(json.dumps(dict(proof, sha256="0" * 64)))
+    with pytest.raises(ValueError, match="receipt"):
+        train.fit(request, tmp_path, torch.device("cpu"))
+
+
+def test_unmarked_ace_full_continues_without_new_export_provenance(small, tmp_path):
+    directory = tmp_path / "run"
+    directory.mkdir()
+    device = torch.device("cpu")
+    op = operation()
+    steps, seed, pair = train.settings(op)
+    songs = train.song_plans(directory, tmp_path, device, pair, seed)
+    rows = [r for i in songs[:-1] for r in train.teachers(None, i, *pair)]
+    config = SessionConfig(
+        MODEL, "studio-ace-dit-v1", device=str(device), revision=assets.REVISION,
+        steps=steps, seed=seed, batch=2, formulation=train.joint2.PROFILE,
+        pg_source_profile=train.audio.SOURCE, penalty_input_domain="continuous",
+        base_precision="bfloat16", pair=pair, plans_sha256=assets.digest(directory / "plans.json"),
+    )
+    full = directory / "training.pt"
+    with train.BACKEND.open(config, model=small, rows=rows) as session:
+        session.train(stop_after=1)
+        session.checkpoint(full)
+    result = train.fit(dict(operation=op, output_dir=str(tmp_path)), tmp_path, device)
+    assert "export_v2" not in json.loads((tmp_path / result["manifest"]).read_text())
+    raw = tmp_path / result["adapter"]
+    assert not raw.with_suffix(".safetensors.export-v2.json").exists()
+    original = read_packet(full)["payload"]["game"]["network"]
+    assert all(torch.equal(original[k], v) for k, v in load_file(raw).items())
 
 
 @pytest.mark.parametrize("change", [dict(rank=4), dict(lr=.01), dict(batch_size=3),
@@ -237,6 +301,9 @@ def test_music_vibe_binds_heard_plans_and_exports_native_checkpoints(small, tmp_
     events = []
     checkpoints = host.fit(tmp_path, rows, 2, 27, lambda *args: events.append(args))
     assert [row["step"] for row in checkpoints] == [1, 2]
+    proof = verify_receipt(tmp_path / checkpoints[-1]["path"])
+    assert proof["sha256"] == checkpoints[-1]["sha256"]
+    assert proof["report"]["num_groups"] == 1
     assert recorded == [(0, "plain guitar", "brushed drums"), (1, "plain guitar", "brushed drums")]
     assert ("fit", "Trained 2 of 2 updates") in events
     raw = tmp_path / checkpoints[0]["path"]
