@@ -129,7 +129,7 @@ def test_train_resume_and_render(small, tmp_path):
     assert receipt["steps"] == 2 and receipt["calibration"]["alpha"] > 0
     # Previous ACE releases keep loading with their recorded geometry and receipt version.
     from particle_sliders import joint2
-    for prior in ("0.18.0", "0.18.1", "0.19.0", "0.19.1"):
+    for prior in ("0.18.0", "0.18.1", "0.19.0", "0.19.1", "0.20.0"):
         prior_formulation = joint2.geometry(pg_version=prior)
         previous = dict(json.loads(header["audio_slider"]), pg_version=prior, formulation=prior_formulation)
         previous_header = dict(header, audio_slider=json.dumps(previous))
