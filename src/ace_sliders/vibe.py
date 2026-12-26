@@ -48,7 +48,7 @@ def export(run, path):
 
 
 def previous_planner_products(current):
-    """Recognize the three exact earlier playback loaders, with all seven other files unchanged."""
+    """Recognize the exact pre-Export-v2 fitter and its three earlier playback loaders."""
     from . import planner
 
     files = current.get("sources_sha256", {})
@@ -56,11 +56,14 @@ def previous_planner_products(current):
             or current.get("revision") != assets.REVISION or current.get("response") != planner.IDENTITY
             or current.get("recipe") != planner.RECIPE or current.get("native_export") != "calibrated-audio-v1"
             or current.get("sampler") != "ace_sliders.planner_sample"
-            or digest(files) != "0151bb62520618e2e8680daf8fb6c13617a2464ed73bddc2efefc6e8df9540f3"
+            or digest(files) != "40f438c72c475984465588c8ae2e33e492bf6070f9bdfdf242432290d5286d50"
             or files["planner.py"] != "d0be336cea37e17b5313e58382011a7ec0dfe7e8d74721da1ea07175f7599ae7"
             or any(file_digest(Path(__file__).with_name(name)) != sha for name, sha in files.items())):
         return ()
-    products = []
+    files = {**files, "planner_fit.py": "03d5f94a4e764dea5da449f174647ce6e7e055e3e032ecb7148adbe312f5ddd6"}
+    if digest(files) != "0151bb62520618e2e8680daf8fb6c13617a2464ed73bddc2efefc6e8df9540f3":
+        return ()
+    products = [dict(current, sources_sha256=files)]
     for loader, manifest in (
         ("9d6d7e3e63ad6a3959a2d50d3e7997e1ec8ff5a144d69d7bd719c46687302ca1",
          "6d243a75c9f5f0b3005a010e9b6fa967b7d94a155a8578bdf67199895272958b"),
@@ -81,7 +84,9 @@ def host(options, *, check=False):
     if options.get("formulation") == planner.FORMULATION:
         from .planner_fit import host as planner_host
         result = planner_host(options, check=check)
-        result.previous_identities = previous_planner_products(result.identity)
+        previous = previous_planner_products(result.identity)
+        result.previous_fit_identity = previous[0] if previous else None
+        result.previous_identities = previous[1:]
         return result
     options = dict(options)
     if options.pop("formulation", joint2.PROFILE) != joint2.PROFILE:

@@ -64,6 +64,13 @@ def validate_receipt(header, manifest, sha256):
     )
     if any(manifest.get(k) != v for k, v in expected.items()):
         raise ValueError("ACE RAW and Studio training receipt differ")
+    policy = manifest.get("config", {}).get("options", {}).get("export_policy")
+    if policy is not None or "export_v2" in manifest:
+        from particle_sliders.export_v2 import EXPORT_V2
+        proof = manifest.get("export_v2")
+        if (policy != EXPORT_V2 or not isinstance(proof, dict) or proof.get("policy") != policy
+                or proof.get("sha256") != sha256 or proof.get("status") not in ("calibrated", "identity")):
+            raise ValueError("ACE RAW and Studio export receipt differ")
 
 
 def identity(path, model):

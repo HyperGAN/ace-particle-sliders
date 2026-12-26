@@ -4,14 +4,38 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import torch
+from particle_sliders.export_v2 import EXPORT_V2, example_weights
+from particle_sliders.isolation import CalibrationExample, extract_up_sites
 from particle_sliders_vibe import digest, file_digest, read_json, write_json
 from particle_sliders_vibe.music_native import NativeMusicHost, check_native_sampler, verify_checkpoint
 from particle_sliders_vibe.music_workflow import pin, ref_file
+from particle_sliders_vibe.weight_export import bind
 
 from . import MODEL, assets, native, planner, planner_targets, planner_training
 
 
-def save_step(directory, fit, profile):
+def plan_examples(net, banks):
+    """One matched response per song, keeping both histories and their variants together."""
+    examples = []
+    for group, bank in enumerate(banks):
+        neutral, target = [], []
+        for take in (0, 1):
+            prefix = f"plan.{take}."
+            for suffix in ("0", "variant"):
+                # Bound the number of positions per history, including its opening.
+                source = bank[prefix + suffix]
+                indices = torch.linspace(0, len(source) - 1, min(len(source), 32)).round().long()
+                neutral.append(source[indices])
+                target.append(bank[prefix + "1"][indices])
+        x = torch.cat(neutral).to(net.particles.device)
+        y = torch.cat(target).to(net.particles.device)
+        examples.append(CalibrationExample(
+            group, x, y, lambda x=x: net.edit(x, planner.RECIPE["plan_gain"]),
+        ))
+    return examples
+
+
+def save_step(directory, fit, profile, *, export_banks=None):
     step = fit.step
     parent = directory / "fit"
     folder = parent / f"{step:05d}"
@@ -19,7 +43,6 @@ def save_step(directory, fit, profile):
         staging = Path(tmp)
         raw = staging / "adapter.safetensors"
         full = staging / "training.pt"
-        planner.write_raw(raw, fit.net, step, profile["config_sha256"])
         torch.save(
             dict(
                 network=fit.net.state_dict(),
@@ -34,17 +57,29 @@ def save_step(directory, fit, profile):
         def ref(path):
             return dict(pin(directory, path), path=str((folder / path.name).relative_to(directory)))
 
-        write_json(staging / "receipt.json", dict(step=step, raw=ref(raw), full=ref(full), training=profile))
+        receipt = dict(step=step, full=ref(full), training=profile)
+        if export_banks is None:
+            planner.write_raw(raw, fit.net, step, profile["config_sha256"])
+        else:
+            # Playback edits only the planning head. Music-code supervision is auxiliary.
+            sites = extract_up_sites(fit.net.branches["plan"])
+            with example_weights(fit.net, plan_examples(fit.net, export_banks), sites=sites) as proof:
+                planner.write_raw(raw, fit.net, step, profile["config_sha256"])
+            receipt["export_v2"] = bind(raw, dict(proof, training_sha256=receipt["full"]["sha256"]))
+        receipt["raw"] = ref(raw)
+        write_json(staging / "receipt.json", receipt)
         staging.rename(folder)
 
 
-def checkpoint(directory, step, profile):
-    entry = verify_checkpoint(directory, step, profile)
+def checkpoint(directory, step, profile, *, export_policy=None):
+    entry = verify_checkpoint(directory, step, profile, export_policy=export_policy)
     if (
         entry["raw"]["path"] != f"fit/{step:05d}/adapter.safetensors"
         or entry["full"]["path"] != f"fit/{step:05d}/training.pt"
     ):
         raise ValueError("Unexpected ACE planner checkpoint path")
+    if export_policy and entry["export_v2"].get("training_sha256") != entry["full"]["sha256"]:
+        raise ValueError("ACE planner export belongs to another checkpoint")
     return entry
 
 
@@ -75,15 +110,21 @@ def train(directory, options, rows, steps, seed, progress):
         inputs_sha256=file_digest(directory / "fit-inputs.json"),
         rows_sha256=digest(rows),
     )
+    current = dict(expected, export_policy=EXPORT_V2)
     if not existing and not config.exists():
-        write_json(config, expected)
-    if read_json(config) != expected:
+        write_json(config, current)
+    saved = read_json(config)
+    if saved not in (expected, current):
         raise ValueError("ACE planner fit configuration changed")
+
+    def policy(step):
+        return saved.get("export_policy") if step == steps else None
+
     profile = dict(formulation=planner.FORMULATION, config_sha256=file_digest(config))
     if existing:
         planner_targets.verify_targets(directory, rows)
         profile["targets_sha256"] = file_digest(directory / "fit-targets.json")
-    recorded = [checkpoint(directory, n, profile) for n in existing]
+    recorded = [checkpoint(directory, n, profile, export_policy=policy(n)) for n in existing]
     if len(existing) < len(stops):
         if existing:
             progress("fit", f"Trained {existing[-1]} of {steps} updates")
@@ -100,8 +141,8 @@ def train(directory, options, rows, steps, seed, progress):
                 fit.update()
                 if fit.step % 20 == 0 and fit.step != stop:
                     progress("fit", f"Trained {fit.step} of {steps} updates")
-            save_step(directory, fit, profile)
-            recorded.append(checkpoint(directory, stop, profile))
+            save_step(directory, fit, profile, export_banks=banks if policy(stop) else None)
+            recorded.append(checkpoint(directory, stop, profile, export_policy=policy(stop)))
             progress("fit", f"Trained {stop} of {steps} updates")
     return [dict(entry["raw"], step=entry["step"]) for entry in recorded]
 

@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 import torch
 from particle_sliders import calibration, joint2, joint2_audio as audio
+from particle_sliders.export_v2 import EXPORT_V2, RAW, export_weights, verify_receipt, write_receipt
 from particle_sliders.lifecycle import SessionConfig, read_packet
 from safetensors.torch import load_file, save_file
 
@@ -109,6 +110,16 @@ def fit(request, root, device):
     output = Path(request["output_dir"])
     directory = output / "run"
     directory.mkdir(parents=True, exist_ok=True)
+    full = directory / "training.pt"
+    adapter = directory / "slider.safetensors"
+    manifest = directory / "training.json"
+    completed = json.loads(manifest.read_text()) if manifest.is_file() else None
+    if manifest.exists() and (not isinstance(completed, dict) or not full.is_file()):
+        raise ValueError("Completed ACE training requires its receipt and FULL checkpoint")
+    if completed is not None and "export_v2" in completed:
+        proof = verify_receipt(adapter)
+        if completed["export_v2"] != proof or proof.get("training_sha256") != assets.digest(full):
+            raise ValueError("Saved ACE export receipt changed")
 
     def progress(phase, step=0):
         # Private status for Studio's heartbeat. Only training.pt can resume a fit.
@@ -125,18 +136,23 @@ def fit(request, root, device):
     del dit
     native.release(device)
     rows = [row for panel in panels[:-1] for row in panel]
+    groups = [i for i, panel in enumerate(panels[:-1]) for _ in panel]
+    saved = read_packet(full) if full.is_file() else None
+    # A pre-v2 FULL is tied to its original configuration and unmodified RAW.
+    policy = EXPORT_V2 if saved is None else saved["manifest"]["config"]["options"].get("export_policy", RAW)
+    if policy not in (EXPORT_V2, RAW):
+        raise ValueError("Unknown ACE export policy")
     config = SessionConfig(
         MODEL, "studio-ace-dit-v1", device=str(device), revision=assets.REVISION,
         steps=steps, seed=seed, batch=2, formulation=joint2.PROFILE,
         pg_source_profile=audio.SOURCE, penalty_input_domain="continuous",
         base_precision="bfloat16", pair=pair, plans_sha256=assets.digest(directory / "plans.json"),
+        **({"export_policy": policy} if policy == EXPORT_V2 else {}),
     )
-    full = directory / "training.pt"
-    adapter = directory / "slider.safetensors"
-    manifest = directory / "training.json"
     with BACKEND.open(config, model=model, rows=rows) as run:
-        if full.is_file():
-            run.restore(read_packet(full))
+        if saved is not None:
+            run.restore(saved)
+            del saved
         progress("fitting", run.game.completed_steps)
         for stop in sorted({(steps * i + 3) // 4 for i in range(1, 5)}):
             if run.game.completed_steps < stop:
@@ -144,25 +160,38 @@ def fit(request, root, device):
                 run.checkpoint(full)
                 print(json.dumps({k: metrics[k] for k in ("step", "g_loss", "d_loss")}), file=sys.stderr)
         progress("calibrating", steps)
-        fields = tune(run.game.backend, panels[-1])
-        with TemporaryDirectory(dir=directory) as temp:
-            raw = Path(temp) / "raw.safetensors"
-            ready = Path(temp) / adapter.name
-            export(run, raw, ready, fields)
-            record = audio.read_record(ready)
-            identity(ready, MODEL)
-            body = dict(
-                model=MODEL, base=native.IDENTITY, steps=steps, weights="raw", config=config.as_dict(),
-                formulation=joint2.PROFILE, shared_formulation=run.game.signature["formulation"],
-                pg_version=record["pg_version"], pg_sources_sha256=record["pg_sources_sha256"],
-                training_hyperparams=SETTINGS, calibration=fields, adapter_sha256=assets.digest(ready),
-                final_metrics=run.last_metrics, preset=joint2.PRESET,
-                attribution=CREDIT, license_url=f"https://huggingface.co/{assets.LOCK['model']}/blob/{assets.REVISION}/LICENSE",
-            )
-            validate_receipt({"audio_slider": json.dumps(record)}, body, body["adapter_sha256"])
-            ready.replace(adapter)
-            atomic_json(manifest, body)
-            progress("exported", steps)
+        if completed is not None:
+            # A completed retry must return the exact file already used for serving and distillation.
+            if completed["config"] != config.as_dict():
+                raise ValueError("Saved ACE training configuration changed")
+            identity(adapter, MODEL)
+            validate_receipt({"audio_slider": json.dumps(audio.read_record(adapter))}, completed, assets.digest(adapter))
+        else:
+            with TemporaryDirectory(dir=directory) as temp:
+                raw = Path(temp) / "raw.safetensors"
+                ready = Path(temp) / adapter.name
+                with export_weights(run.game, policy=policy, groups=groups) as proof:
+                    fields = tune(run.game.backend, panels[-1])
+                    export(run, raw, ready, fields)
+                record = audio.read_record(ready)
+                identity(ready, MODEL)
+                body = dict(
+                    model=MODEL, base=native.IDENTITY, steps=steps, weights="raw", config=config.as_dict(),
+                    formulation=joint2.PROFILE, shared_formulation=run.game.signature["formulation"],
+                    pg_version=record["pg_version"], pg_sources_sha256=record["pg_sources_sha256"],
+                    training_hyperparams=SETTINGS, calibration=fields, adapter_sha256=assets.digest(ready),
+                    final_metrics=run.last_metrics, preset=joint2.PRESET,
+                    attribution=CREDIT, license_url=f"https://huggingface.co/{assets.LOCK['model']}/blob/{assets.REVISION}/LICENSE",
+                )
+                if policy == EXPORT_V2:
+                    write_receipt(ready, dict(proof, training_sha256=assets.digest(full)))
+                    body["export_v2"] = verify_receipt(ready)
+                validate_receipt({"audio_slider": json.dumps(record)}, body, body["adapter_sha256"])
+                ready.replace(adapter)
+                if policy == EXPORT_V2:
+                    Path(str(ready) + ".export-v2.json").replace(str(adapter) + ".export-v2.json")
+                atomic_json(manifest, body)
+        progress("exported", steps)
     return dict(adapter=str(adapter.relative_to(output)), manifest=str(manifest.relative_to(output)),
                 format="particle", polarity="unipolar")
 
