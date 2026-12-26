@@ -1,0 +1,103 @@
+{
+  "schema": "particle-slider-modal-boxes-v1",
+  "profiles": {
+    "ace-music-v1-flash": {
+      "box": {
+        "gpu": "A10",
+        "cpu": 1,
+        "memory": 6144
+      },
+      "workload": {
+        "checkpoint_sha256": "0f5922ea56be9f084991874d34ca855fff5701ee0981ab37b2bd454dca347bd3",
+        "model_revision": "cbb0eeb497e34a60f384457fe0ba91754ed1bcf6",
+        "trainer": "ace-dit-paired-response",
+        "runtime_sha256": "26628dd4b23fe9aeae99e36e1a10f1b6d6c36a7b6096786689a72db792c97cb1",
+        "model_source_commit": "54cc0996633b726a1d01c7cec9e05816ef9b758e",
+        "product_commit": "5fcd27b736f4bcb753e24792ff7da5155f68d32a",
+        "formulation": "particle-joint2-r16-v1",
+        "seed": 107,
+        "batch_size": 2,
+        "size": 100,
+        "size_unit": "music_tokens",
+        "precision": "bf16",
+        "storage": "resident-per-stage",
+        "lm_backend": "nanovllm",
+        "updates": 8,
+        "training_plans": 3,
+        "training_scenes": 2,
+        "targets": 24,
+        "loop_depth": 2,
+        "panel_sha256": "e1346d7f201c82b7a9ecb4b857994041db8f0f83b796576405226e2b80376d4c",
+        "rates": {
+          "batch_size": 2,
+          "critic_lr": 0.009,
+          "generator_lr": 0.00075,
+          "grad_accum": 1,
+          "learning_rate": 0.00075,
+          "prior_lr": 0.03
+        },
+        "sampling_steps": 15,
+        "sampling": {
+          "adapter": "particle",
+          "pairs": 2,
+          "unloaded_controls": 1,
+          "strength": 1.0,
+          "calibration": "held-out-dit-response-v1",
+          "duration_ms": 4000,
+          "semantic_tokens": 100,
+          "solver": "ab3",
+          "steps": 15,
+          "cfg": 1,
+          "channels": 2,
+          "sample_rate_hz": 48000,
+          "plan_per_prompt": true,
+          "release_before_decode": true,
+          "decoder_sha256": "e36eb8810b8eb80ab82de01996c911a3633eeb4b7ddb0c54c7ca469219790d77"
+        },
+        "verification": "hashed-image-and-local-files"
+      },
+      "measurement": {
+        "schema": "particle-slider-paired-measurement-v1",
+        "profile_sha256": "07e0a9be64c13ce0a0657481472eae2c6aeeb0a049e08a0154f19c0c7f1a6b02",
+        "adapter_sha256": "a2346637b66a53e68acc5bc2eff9c0824f8912c293ebf170503e9542c2789c53",
+        "held_plans_sha256": "3716706cbffef83e62a32a93786526316e953a197c52600b2f0cc68b45de81ac",
+        "first_update_seconds": 64.106,
+        "app_setup_seconds": 49.641,
+        "launcher_to_first_seconds": 113.746,
+        "app_usd": 0.03333218,
+        "worker_seconds": 104.034,
+        "backprop_seconds": 7.346,
+        "phases": {
+          "setup": {
+            "seconds": 16.653,
+            "device_peak_mib": 4899,
+            "allocated_peak_mib": 2772,
+            "reserved_peak_mib": 4576
+          },
+          "training": {
+            "seconds": 49.607,
+            "device_peak_mib": 5231,
+            "allocated_peak_mib": 4728,
+            "reserved_peak_mib": 4910
+          },
+          "control": {
+            "seconds": 8.658,
+            "device_peak_mib": 5383,
+            "allocated_peak_mib": 4765,
+            "reserved_peak_mib": 5060
+          },
+          "attached": {
+            "seconds": 25.627,
+            "device_peak_mib": 5383,
+            "allocated_peak_mib": 4772,
+            "reserved_peak_mib": 5060
+          }
+        },
+        "calibrated_alpha": 4.0,
+        "date_utc": "2026-12-14",
+        "backprop_timer": "optimizer",
+        "worker_hour_usd": 1.0853
+      }
+    }
+  }
+}

@@ -1,0 +1,123 @@
+{
+  "schema": "particle-slider-modal-boxes-v1",
+  "profiles": {
+    "ace-music-v1-flash": {
+      "box": {
+        "gpu": "A10",
+        "cpu": 0.5,
+        "memory": 3072
+      },
+      "workload": {
+        "checkpoint_sha256": "0f5922ea56be9f084991874d34ca855fff5701ee0981ab37b2bd454dca347bd3",
+        "model_revision": "cbb0eeb497e34a60f384457fe0ba91754ed1bcf6",
+        "trainer": "ace-dit-paired-response",
+        "runtime_sha256": "47c74ea0dfb36040fb1a5c9a6f2ea0d8250c9a51dd76f92631d70131e8288c0a",
+        "model_source_commit": "54cc0996633b726a1d01c7cec9e05816ef9b758e",
+        "product_commit": "5fcd27b736f4bcb753e24792ff7da5155f68d32a",
+        "formulation": "particle-joint2-r16-v1",
+        "seed": 107,
+        "batch_size": 2,
+        "size": 100,
+        "size_unit": "music_tokens",
+        "precision": "bf16",
+        "storage": "resident-per-stage",
+        "lm_backend": "nanovllm",
+        "updates": 8,
+        "training_plans": 3,
+        "training_scenes": 2,
+        "targets": 24,
+        "loop_depth": 2,
+        "panel_sha256": "e1346d7f201c82b7a9ecb4b857994041db8f0f83b796576405226e2b80376d4c",
+        "rates": {
+          "batch_size": 2,
+          "critic_lr": 0.009,
+          "generator_lr": 0.00075,
+          "grad_accum": 1,
+          "learning_rate": 0.00075,
+          "prior_lr": 0.03
+        },
+        "sampling_steps": 15,
+        "sampling": {
+          "adapter": "particle",
+          "pairs": 2,
+          "unloaded_controls": 1,
+          "strength": 1.0,
+          "calibration": "held-out-dit-response-v1",
+          "duration_ms": 4000,
+          "semantic_tokens": 100,
+          "solver": "ab3",
+          "steps": 15,
+          "cfg": 1,
+          "channels": 2,
+          "sample_rate_hz": 48000,
+          "plan_per_prompt": true,
+          "release_before_decode": true,
+          "decoder_sha256": "e36eb8810b8eb80ab82de01996c911a3633eeb4b7ddb0c54c7ca469219790d77"
+        },
+        "verification": "hashed-image-and-local-metadata"
+      },
+      "measurement": {
+        "schema": "particle-slider-paired-measurement-v1",
+        "profile_sha256": "ac1c18ff1837f46ebbbc6ae6951cccb506cf5f20d976dd0c105153222ce250b5",
+        "adapter_sha256": "cd5855ecf8154c04684ffd564565228590b6c73f9a5635ebd41ba318ce2f6e1a",
+        "first_update_seconds": 61.811,
+        "app_setup_seconds": 1.5056,
+        "launcher_to_first_seconds": 63.3166,
+        "worker_seconds": 127.1369,
+        "app_usd": 0.03829494,
+        "worker_hour_usd": 1.03765,
+        "backprop_seconds": 7.6141,
+        "backprop_timer": "optimizer",
+        "date_utc": "2026-12-14",
+        "phases": {
+          "setup": {
+            "seconds": 3.3086,
+            "device_peak_mib": 4899,
+            "reserved_peak_mib": 4576,
+            "allocated_peak_mib": 2772
+          },
+          "training": {
+            "seconds": 63.218,
+            "device_peak_mib": 5231,
+            "reserved_peak_mib": 4910,
+            "allocated_peak_mib": 4728
+          },
+          "control": {
+            "seconds": 12.7025,
+            "device_peak_mib": 5383,
+            "reserved_peak_mib": 5060,
+            "allocated_peak_mib": 4765
+          },
+          "attached": {
+            "seconds": 44.6021,
+            "device_peak_mib": 5383,
+            "reserved_peak_mib": 5060,
+            "allocated_peak_mib": 4772
+          }
+        },
+        "held_plans_sha256": "3716706cbffef83e62a32a93786526316e953a197c52600b2f0cc68b45de81ac",
+        "calibrated_alpha": 4.0
+      },
+      "evidence": {
+        "trial": "ac-a10-11",
+        "scope": "measured_workload",
+        "peak_basis": "sampled_device_mib",
+        "screen": "audio_inconclusive",
+        "changed": 2,
+        "pairs": 2,
+        "neutral_checks": 1,
+        "attached_samples": 2,
+        "teacher_s": 55.0993,
+        "fit_phase_s": 8.1186,
+        "replay_s": 57.3046,
+        "active_s": 7.9671,
+        "worker_first_s": 59.3174,
+        "dispatch_s": 2.4936,
+        "backprop_worker_usd": 0.00219466,
+        "replay_worker_usd": 0.01651726,
+        "fit_replay_worker_usd": 0.01871191,
+        "receipt_sha256": "6321c693a2b9df873b12be4798b3f5637204d3cde46efc0fbedbac291a7ddb14"
+      }
+    }
+  }
+}

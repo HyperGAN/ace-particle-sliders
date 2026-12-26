@@ -59,9 +59,10 @@ particle-music-vibe replay --model ace-music-v1-flash --model-dir "$MODEL_DIR" -
 ```
 
 `ace-train --vibe` accepts the same options. Repeat the training command unchanged
-to reuse renders, decisions and checkpoints. A confirmed run writes
-`runs/piano/slider.safetensors`, ready for strength 1, plus listening examples in
-`leaderboard.md`. Keep the run directory private. See the
+to reuse renders, decisions and checkpoints. A completed run writes
+`runs/piano/slider.safetensors`, ready for strength 1. Open `leaderboard.md`
+to see the strength comparison and hear the unscored previews. Keep the run
+directory private. See the
 [shared music workflow](https://github.com/HyperGAN/particle-sliders/blob/develop/packages/particle-sliders-vibe/README.md#train-and-replay-a-music-vibe)
 for budgets and recovery.
 
@@ -122,5 +123,12 @@ sources = [
 ]
 print(merge("ace-music-v1-flash", sources, Path("mix.safetensors").resolve()))
 ```
+
+For a mix that contains private planner sliders, the receipt reports
+`exact_ace_planner_union`. Use `python -m ace_sliders.merge_sample` on a
+BF16 CUDA host with the same JSON input as above. Set `adapter` to
+`mix.safetensors` and `strength` to 1 to hear the saved mix. This reader
+also accepts planner and renderer sliders together. Keep the file and its
+audio private. A renderer-only mix continues to use `ace-sample`.
 
 The [design notes](docs/DESIGN.md) explain calibration and the effect of negative weights. For hosted use or redistribution, review the community license, the [NOTICE](src/ace_sliders/NOTICE) and the [upstream attribution requirements](src/ace_sliders/LICENSE-ACE-MUSIC#3-distribution-and-attribution).
